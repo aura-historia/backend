@@ -12,7 +12,7 @@ mod digest;
 mod ledger;
 
 pub use digest::digest_section;
-pub use ledger::{TermsEntry, cost_within, entries_since, prune};
+pub use ledger::{TermsEntry, cost_within, decided_since, entries_since, prune};
 
 use super::envelope::{EnvelopeOutcome, ResultEnvelope};
 use super::invocation::terms_command;
@@ -44,6 +44,11 @@ const MAX_RECHECKS_PER_RUN: usize = 20;
 /// How many terms processes of a source may end without a decision in a row before the runner
 /// decides `UNDECIDED` for it, which retries it on the agents' schedule.
 pub const MAX_TERMS_FAILURES: u32 = 3;
+
+/// How many robots.txt checks of a source its shop may leave unanswered in a row before the runner
+/// decides `UNDECIDED` for it: about a day at the default cooldown, so a shop that is down for a
+/// while is waited for, and one that is gone still reaches a decision.
+pub const MAX_TERMS_UNREACHABLE_WAITS: u32 = 8;
 
 /// A source of the console's terms queue, as the runner reads it.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -130,9 +135,24 @@ enum Attempt {
     /// It ended without a decision for a reason of the source, such as a shop that did not
     /// answer, a timeout, the turn limit or an unusable report.
     Failed,
+    /// The shop did not answer the robots.txt check, which says nothing about its terms: the
+    /// source waits for the shop without counting a failure.
+    ShopUnreachable,
     /// It ended for a reason of the runner, such as a usage limit, the runner's stop or a console
     /// it could not reach, which says nothing about the source.
     NotCounted,
+}
+
+impl Attempt {
+    /// Whether the attempt ends the source's final round: a shop that did not answer is waited
+    /// for, as is a check the runner ended, unless the runner handed the source over.
+    const fn ends_round(self, handed_over: bool) -> bool {
+        match self {
+            Self::Decided | Self::Failed => true,
+            Self::ShopUnreachable => handed_over,
+            Self::NotCounted => false,
+        }
+    }
 }
 
 /// What one terms pass did.
@@ -168,7 +188,8 @@ pub enum TermsPassError {
 
 /// Rechecks the due decisions, then works the terms queue until its budget is spent, `state` holds
 /// a usage pause or `stop` is requested; a usage limit a process runs into pauses `state` as the
-/// review pass does.
+/// review pass does. A ledger it cannot write starts no further source, since the ledger holds the
+/// agents' costs and decisions, lets the running ones finish and fails the pass.
 pub async fn check_waiting_sources(
     settings: &RunnerSettings,
     console: &ConsoleClient,
@@ -177,7 +198,7 @@ pub async fn check_waiting_sources(
     final_rounds_left: &mut usize,
 ) -> Result<TermsSummary, TermsPassError> {
     let mut summary = TermsSummary {
-        rechecked: recheck_due_decisions(settings, console, stop).await?,
+        rechecked: recheck_due_decisions(settings, console, stop).await,
         ..TermsSummary::default()
     };
     if state.pause_at(OffsetDateTime::now_utc()).is_some() || stop.is_requested() {
@@ -197,10 +218,13 @@ pub async fn check_waiting_sources(
         .sources
         .into_iter()
         .filter(|source| {
-            !state
-                .terms_failures
-                .get(&source.listing_source_id)
-                .is_some_and(|failures| failures.until > now)
+            [&state.terms_failures, &state.terms_unreachable]
+                .iter()
+                .all(|streaks| {
+                    streaks
+                        .get(&source.listing_source_id)
+                        .is_none_or(|streak| streak.until <= now)
+                })
         })
         .collect();
     let (to_check, decision_capped) =
@@ -213,8 +237,9 @@ pub async fn check_waiting_sources(
     // A rolling pool: a slot that frees starts the next source at once, so one slow process
     // never holds back the others.
     let mut running = FuturesUnordered::new();
+    let mut ledger_error = None;
     loop {
-        while running.len() < concurrency.max(1) {
+        while running.len() < concurrency.max(1) && ledger_error.is_none() {
             if stop.is_requested() || state.pause_at(OffsetDateTime::now_utc()).is_some() {
                 summary.stopped = true;
                 break;
@@ -231,7 +256,11 @@ pub async fn check_waiting_sources(
             Checked::RobotsRefused(record) => {
                 summary.robots_disallowed += 1;
                 state.terms_failures.remove(&record.listing_source_id);
-                ledger::append(&settings.state_dir, &TermsEntry::Robots(record))?;
+                state.terms_unreachable.remove(&record.listing_source_id);
+                if let Err(error) = ledger::append(&settings.state_dir, &TermsEntry::Robots(record))
+                {
+                    ledger_error.get_or_insert(error);
+                }
             }
             Checked::Process {
                 mut record,
@@ -240,7 +269,7 @@ pub async fn check_waiting_sources(
                 ran_agent,
             } => {
                 count_attempt(settings, console, state, &mut record, attempt).await;
-                if record.final_round && attempt != Attempt::NotCounted {
+                if record.final_round && attempt.ends_round(record.handed_over) {
                     record_final_round(settings, &record);
                 }
                 summary.processes += usize::from(ran_agent);
@@ -253,21 +282,29 @@ pub async fn check_waiting_sources(
                     state.paused = Some(pause);
                 }
                 log_record(&record);
-                ledger::append(&settings.state_dir, &TermsEntry::Process(*record))?;
+                if let Err(error) =
+                    ledger::append(&settings.state_dir, &TermsEntry::Process(*record))
+                {
+                    ledger_error.get_or_insert(error);
+                }
             }
         }
     }
-    Ok(summary)
+    match ledger_error {
+        Some(error) => Err(TermsPassError::Ledger(error)),
+        None => Ok(summary),
+    }
 }
 
 /// Asks the console to recheck the due `ALLOWED` decisions one at a time, at most
 /// [`MAX_RECHECKS_PER_RUN`], and records each; answers how many it rechecked. A console that
-/// cannot recheck now leaves the rest for the next run.
+/// cannot recheck now leaves the rest for the next run; a recheck the ledger cannot record is
+/// logged, since it costs nothing and the console holds its outcome.
 async fn recheck_due_decisions(
     settings: &RunnerSettings,
     console: &ConsoleClient,
     stop: &RunnerStop,
-) -> Result<usize, TermsPassError> {
+) -> usize {
     let mut rechecked = 0;
     while rechecked < MAX_RECHECKS_PER_RUN && !stop.is_requested() {
         let answer: RecheckAnswer = match console
@@ -292,7 +329,7 @@ async fn recheck_due_decisions(
                 outcome = %done.outcome,
                 "Terms rechecked"
             );
-            ledger::append(
+            if let Err(error) = ledger::append(
                 &settings.state_dir,
                 &TermsEntry::Recheck(RecheckRecord {
                     at: OffsetDateTime::now_utc(),
@@ -300,14 +337,20 @@ async fn recheck_due_decisions(
                     listing_source_name: done.listing_source_name,
                     outcome: done.outcome,
                 }),
-            )?;
+            ) {
+                warn!(
+                    error = %error,
+                    cause = ?std::error::Error::source(&error),
+                    "Cannot record a terms recheck in the terms ledger; the digest misses it"
+                );
+            }
             rechecked += 1;
         }
         if !answer.due {
             break;
         }
     }
-    Ok(rechecked)
+    rechecked
 }
 
 /// The sources a pass checks, in queue order: at most `per_run`, and no more than the agents'
@@ -387,6 +430,11 @@ async fn check_source(
             // The shop answering the crawl root with a failure is the source's; anything else,
             // such as a busy or unreachable console, is the runner's.
             let attempt = match &error {
+                ConsoleError::Refused(refusal)
+                    if refusal.status == 502 && refusal.body["reason"] == "HOST_UNREACHABLE" =>
+                {
+                    Attempt::ShopUnreachable
+                }
                 ConsoleError::Refused(refusal) if refusal.status == 502 => Attempt::Failed,
                 _ => Attempt::NotCounted,
             };
@@ -482,9 +530,8 @@ async fn stored_terms(
     )
 }
 
-/// Counts `record`'s process for its source: a decision ends the source's run of failures, a
-/// failure lets the source cool down, and the [`MAX_TERMS_FAILURES`]th failure in a row decides
-/// `UNDECIDED`, which retries it on the agents' schedule.
+/// Counts `record`'s process for its source and hands the source over when its run ended, as
+/// [`count`] says.
 async fn count_attempt(
     settings: &RunnerSettings,
     console: &ConsoleClient,
@@ -492,32 +539,66 @@ async fn count_attempt(
     record: &mut TermsRecord,
     attempt: Attempt,
 ) {
-    let listing_source_id = record.listing_source_id;
-    match attempt {
-        Attempt::NotCounted => {}
+    let now = OffsetDateTime::now_utc();
+    if let Some(in_a_row) = count(
+        state,
+        record.listing_source_id,
+        attempt,
+        settings.cooldown,
+        now,
+    ) {
+        record.handed_over = hand_over(console, record, in_a_row).await;
+    }
+}
+
+/// Counts an attempt on `listing_source_id` in `state`: a decision ends the source's runs, a
+/// failure lets the source cool down, and the [`MAX_TERMS_FAILURES`]th failure in a row answers
+/// its count, for the runner to decide `UNDECIDED`, which retries the source on the agents'
+/// schedule. A shop that did not answer lets the source cool down without a failure, up to
+/// [`MAX_TERMS_UNREACHABLE_WAITS`] checks in a row, the last of which is answered the same way.
+fn count(
+    state: &mut RunnerState,
+    listing_source_id: ListingSourceId,
+    attempt: Attempt,
+    cooldown: std::time::Duration,
+    now: OffsetDateTime,
+) -> Option<u32> {
+    let (streaks, other, limit) = match attempt {
+        Attempt::NotCounted => return None,
         Attempt::Decided => {
             state.terms_failures.remove(&listing_source_id);
+            state.terms_unreachable.remove(&listing_source_id);
+            return None;
         }
-        Attempt::Failed => {
-            let in_a_row = state
-                .terms_failures
-                .get(&listing_source_id)
-                .map_or(0, |failures| failures.in_a_row)
-                + 1;
-            if in_a_row < MAX_TERMS_FAILURES {
-                state.terms_failures.insert(
-                    listing_source_id,
-                    FailureStreak {
-                        in_a_row,
-                        until: OffsetDateTime::now_utc() + settings.cooldown,
-                    },
-                );
-                return;
-            }
-            state.terms_failures.remove(&listing_source_id);
-            record.handed_over = hand_over(console, record, in_a_row).await;
-        }
+        Attempt::ShopUnreachable => (
+            &mut state.terms_unreachable,
+            &mut state.terms_failures,
+            MAX_TERMS_UNREACHABLE_WAITS,
+        ),
+        Attempt::Failed => (
+            &mut state.terms_failures,
+            &mut state.terms_unreachable,
+            MAX_TERMS_FAILURES,
+        ),
+    };
+    // A shop that answers again, or a failure after waits, starts the other run afresh.
+    other.remove(&listing_source_id);
+    let in_a_row = streaks
+        .get(&listing_source_id)
+        .map_or(0, |streak| streak.in_a_row)
+        + 1;
+    if in_a_row >= limit {
+        streaks.remove(&listing_source_id);
+        return Some(in_a_row);
     }
+    streaks.insert(
+        listing_source_id,
+        FailureStreak {
+            in_a_row,
+            until: now + cooldown,
+        },
+    );
+    None
 }
 
 /// Decides `UNDECIDED` for the source of `record`, whose last `in_a_row` checks ended without a
@@ -683,6 +764,70 @@ pub(super) mod tests {
             earlier_terms_urls: Vec::new(),
             final_round: false,
         }
+    }
+
+    /// A shop that does not answer the robots.txt check is waited for without a failure, and
+    /// handed over only after [`MAX_TERMS_UNREACHABLE_WAITS`] checks in a row; a failure counts
+    /// towards [`MAX_TERMS_FAILURES`] and ends the waits, and a decision ends both runs.
+    #[test]
+    fn should_wait_for_a_shop_that_does_not_answer_before_handing_its_source_over() {
+        let now = OffsetDateTime::now_utc();
+        let cooldown = std::time::Duration::from_secs(3 * 3600);
+        let source = ListingSourceId::new();
+        let mut state = RunnerState::default();
+
+        for wait in 1..MAX_TERMS_UNREACHABLE_WAITS {
+            assert_eq!(
+                count(&mut state, source, Attempt::ShopUnreachable, cooldown, now),
+                None
+            );
+            assert_eq!(state.terms_unreachable[&source].in_a_row, wait);
+            assert_eq!(state.terms_unreachable[&source].until, now + cooldown);
+            assert!(state.terms_failures.is_empty(), "{state:?}");
+        }
+        assert_eq!(
+            count(&mut state, source, Attempt::ShopUnreachable, cooldown, now),
+            Some(MAX_TERMS_UNREACHABLE_WAITS)
+        );
+        assert!(state.terms_unreachable.is_empty(), "{state:?}");
+
+        count(&mut state, source, Attempt::ShopUnreachable, cooldown, now);
+        assert_eq!(
+            count(&mut state, source, Attempt::Failed, cooldown, now),
+            None
+        );
+        assert!(state.terms_unreachable.is_empty(), "{state:?}");
+        assert_eq!(state.terms_failures[&source].in_a_row, 1);
+        count(&mut state, source, Attempt::NotCounted, cooldown, now);
+        assert_eq!(
+            count(&mut state, source, Attempt::Failed, cooldown, now),
+            None
+        );
+        assert_eq!(
+            count(&mut state, source, Attempt::Failed, cooldown, now),
+            Some(MAX_TERMS_FAILURES)
+        );
+        assert!(state.terms_failures.is_empty(), "{state:?}");
+
+        count(&mut state, source, Attempt::Failed, cooldown, now);
+        count(&mut state, source, Attempt::ShopUnreachable, cooldown, now);
+        assert!(state.terms_failures.is_empty(), "{state:?}");
+        assert_eq!(
+            count(&mut state, source, Attempt::Decided, cooldown, now),
+            None
+        );
+        assert_eq!(state, RunnerState::default());
+    }
+
+    /// A final round waits for a shop that did not answer, as it waits for a check the runner
+    /// ended, until the source is handed over.
+    #[test]
+    fn should_end_a_final_round_only_on_an_attempt_that_says_something_about_the_source() {
+        assert!(Attempt::Decided.ends_round(false));
+        assert!(Attempt::Failed.ends_round(false));
+        assert!(!Attempt::ShopUnreachable.ends_round(false));
+        assert!(Attempt::ShopUnreachable.ends_round(true));
+        assert!(!Attempt::NotCounted.ends_round(false));
     }
 
     #[test]

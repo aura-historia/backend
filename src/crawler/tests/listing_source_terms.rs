@@ -219,8 +219,8 @@ async fn should_crawl_a_new_source_only_once_its_terms_admit_it_under_the_gate()
         assert!(!crawl_enabled(&pool, source).await);
     }
     for (gate, blocker) in [
-        (TermsGate::Required, Some(SourceBlocker::TermsPending)),
-        (TermsGate::Off, Some(SourceBlocker::StartsNextRefresh)),
+        (TermsGate::Required, SourceBlocker::TermsPending),
+        (TermsGate::Off, SourceBlocker::StartsNextRefresh),
     ] {
         let overview = ListingSourceOverviewReader::new(pool.clone())
             .with_terms_gate(gate)
@@ -228,7 +228,12 @@ async fn should_crawl_a_new_source_only_once_its_terms_admit_it_under_the_gate()
             .await
             .unwrap()
             .unwrap();
-        assert_eq!(overview.blocker, blocker, "the console shows what holds it");
+        assert_eq!(
+            overview.blockers,
+            vec![blocker],
+            "the console shows what holds it, and a source the terms hold does not start with \
+             the next refresh"
+        );
     }
     let mut waiting = queued(&pool).await;
     waiting.sort();
@@ -361,8 +366,9 @@ async fn should_label_a_source_whose_terms_forbid_the_crawler_until_a_human_clea
 }
 
 /// A review agent decides terms only as the author, only of a source not decided yet, never with a
-/// verdict only a human records and never over a human's label. A human records the shop's written consent, which admits crawling over the
-/// terms and clears their `TERMS_DISALLOWED`.
+/// verdict only a human records and never over a human's label. A human records the shop's
+/// written consent, which admits crawling over the terms and clears their `TERMS_DISALLOWED`; a
+/// `TERMS_DISALLOWED` a human sets and clears by hand leaves that consent as it is.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_leave_consent_and_labels_to_a_human_and_decide_a_source_once() {
     let pool = get_postgres_client().await;
@@ -447,6 +453,33 @@ async fn should_leave_consent_and_labels_to_a_human_and_decide_a_source_once() {
     )
     .await;
     assert!(crawl_enabled(&pool, partner).await, "consent admits it");
+    // A human's own TERMS_DISALLOWED, set and cleared by hand, leaves the consent behind it.
+    reviews
+        .label_source(
+            &partner,
+            ReviewActor::Human,
+            &SourceLabelRequest::new(
+                SourceLabel::TermsDisallowed,
+                Some(note(
+                    "\u{201c}Crawler sind auf dieser Seite verboten\u{201d} (https://partner.example/agb)",
+                )),
+            )
+            .unwrap(),
+        )
+        .await
+        .unwrap();
+    reviews
+        .clear_source_label(&partner, ReviewActor::Human)
+        .await
+        .unwrap();
+    let verdict: Option<String> = sqlx::query_scalar(
+        "SELECT terms_verdict FROM listing_sources WHERE listing_source_id = $1",
+    )
+    .bind(partner.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(verdict.as_deref(), Some("PARTNER_CONSENT"));
 
     reviews
         .label_source(
@@ -547,6 +580,34 @@ async fn should_retry_an_agent_s_undecided_daily_then_in_a_final_round_then_on_t
     assert_eq!(fresh.len(), 1, "a human's clear starts the count afresh");
     assert_eq!(fresh[0].earlier_note, None);
     assert!(!fresh[0].final_round);
+
+    for decision in [
+        unreadable.clone(),
+        unreadable.clone(),
+        without_pages(TermsVerdict::NoTerms, "no AGB link on /"),
+        unreadable.clone(),
+    ] {
+        reviews
+            .decide_terms(
+                &listing_source_id,
+                ReviewActor::AgentAuthor,
+                &decision,
+                None,
+            )
+            .await
+            .unwrap();
+        age_terms(&pool, listing_source_id, 24 * 365).await;
+    }
+    let after_a_decision = queue().await;
+    assert!(
+        !after_a_decision[0].final_round,
+        "a decision between the agents' UNDECIDEDs starts their count afresh"
+    );
+    assert_eq!(
+        retry_after_hours(&pool, listing_source_id).await,
+        Some(24),
+        "the UNDECIDED after it waits a day, as the first of a run"
+    );
 }
 
 /// The agents' terms decisions count against their hourly decision cap with their other decisions.
@@ -717,15 +778,31 @@ async fn should_label_a_source_robots_refuses_before_its_terms_unless_a_human_la
     let reviews = agent_mode(&pool);
     let refusing = ListingSourceId::new();
     let human = ListingSourceId::new();
+    let decided = ListingSourceId::new();
+    let outside = ListingSourceId::new();
     sync(
         &pool,
         TermsGate::Required,
         vec![
             registered(refusing, "https://robots.example/"),
             registered(human, "https://human.example/"),
+            registered(decided, "https://decided.example/"),
+            RegisteredListingSource {
+                crawl_enabled: false,
+                ..registered(outside, "https://outside.example/")
+            },
         ],
     )
     .await;
+    reviews
+        .decide_terms(
+            &decided,
+            ReviewActor::AgentAuthor,
+            &allowed("https://decided.example/agb"),
+            Some(FINGERPRINT),
+        )
+        .await
+        .unwrap();
     reviews
         .label_source(
             &human,
@@ -755,12 +832,29 @@ async fn should_label_a_source_robots_refuses_before_its_terms_unless_a_human_la
         label_of(&pool, human).await.0.as_deref(),
         Some("SHOP_CLOSED")
     );
+    for (source, refused) in [(decided, "a standing decision"), (outside, "out of scope")] {
+        let error = reviews
+            .label_robots_disallowed(&source, ReviewActor::AgentAuthor, note("Disallow: /"))
+            .await
+            .expect_err(refused);
+        assert!(
+            matches!(
+                error,
+                ReviewRepositoryError::TermsAlreadyDecided(_)
+                    | ReviewRepositoryError::SourceNotInCrawlScope(_)
+            ),
+            "{refused}: {error}"
+        );
+        assert_eq!(label_of(&pool, source).await.0, None, "{refused}");
+    }
     assert!(queued(&pool).await.is_empty());
     assert!(history(&pool, refusing).await.is_empty(), "no terms read");
 }
 
 /// A crawl root that moves to another site clears the source's terms decision, so its new site's
-/// terms are decided before it is crawled; the history records the clear as the crawler's.
+/// terms are decided before it is crawled; the history records the clear as the crawler's. A root
+/// that changes its path or `www.` spelling on the same host, or that is missing for a refresh,
+/// keeps the decision.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site() {
     let pool = get_postgres_client().await;
@@ -788,6 +882,23 @@ async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site
     )
     .await;
     assert!(crawl_enabled(&pool, listing_source_id).await);
+    for root in [
+        Some("https://www.old.example/de/"),
+        None,
+        Some("https://old.example/"),
+    ] {
+        sync(
+            &pool,
+            TermsGate::Required,
+            vec![RegisteredListingSource {
+                presentation_url: root.map(str::to_owned),
+                ..registered(listing_source_id, "https://old.example/")
+            }],
+        )
+        .await;
+    }
+    assert!(crawl_enabled(&pool, listing_source_id).await);
+    assert_eq!(history(&pool, listing_source_id).await.len(), 1, "kept");
 
     sync(
         &pool,

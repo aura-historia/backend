@@ -18,6 +18,7 @@ use crate::review::model::{
 use crate::review::page_projection::{PageView, ProjectedHtml, SourcePageProjection, page_links};
 use crate::review::readers::TermsQueue;
 use crate::review::repository::ReviewRepositoryError;
+use crate::scraper::css_selector::product_schema_service::html_to_whole_page_markdown;
 use crate::scraper::scraper_service::html_fetcher::FetchError;
 use listing_source_core::ListingSourceId;
 use serde::Serialize;
@@ -233,7 +234,10 @@ impl ReviewServer {
                 Err(error) => return review_error(error),
             }
         }
-        let decision = decision.with_pages(pages);
+        let decision = match decision.with_pages(pages) {
+            Ok(decision) => decision,
+            Err(error) => return HttpResponse::json(400, &json!({ "error": error.to_string() })),
+        };
         let fingerprint = if decision.verdict().reads_terms() {
             let texts = match self
                 .terms_texts(listing_source_id, decision.terms_urls())
@@ -401,10 +405,7 @@ impl ReviewServer {
             let _live_job = live_job;
             htmls
                 .into_iter()
-                .map(|(page, html, final_url)| {
-                    let markdown = ProjectedHtml::of(&html, &final_url, PageView::Markdown);
-                    (page, normalized_terms_text(&markdown.projection))
-                })
+                .map(|(page, html, _)| (page, terms_text(&html)))
                 .collect::<Vec<_>>()
         })
         .await
@@ -465,15 +466,16 @@ impl ReviewServer {
         let final_url = fetched.final_url.clone();
         let (projected, markdown, links) = tokio::task::spawn_blocking(move || {
             let _live_job = live_job;
-            let markdown = ProjectedHtml::of(&html, &final_url, PageView::Markdown);
-            let projected = if view == PageView::Markdown {
-                markdown.clone()
-            } else {
-                ProjectedHtml::of(&html, &final_url, view)
-            };
+            let whole = html_to_whole_page_markdown(&html);
+            let mut projected = ProjectedHtml::of(&html, &final_url, view);
+            if view == PageView::Markdown {
+                // The whole page, which the terms role reads in windows: a terms page's last
+                // clause must not fall behind the markdown view's size limit.
+                projected.projection = whole.clone();
+            }
             (
                 projected,
-                normalized_terms_text(&markdown.projection),
+                normalized_terms_text(&whole),
                 page_links(&html, &final_url, links_offset),
             )
         })
@@ -522,6 +524,12 @@ impl ReviewServer {
 fn robots_note(error: &FetchError) -> String {
     let note = format!("robots.txt refuses the crawler the crawl root: {error}");
     note.chars().take(MAX_SOURCE_LABEL_NOTE_CHARS).collect()
+}
+
+/// The normalised text of the terms page `html`: its whole markdown, the content a browser shows
+/// without navigation, header and footer, whatever its length.
+fn terms_text(html: &str) -> String {
+    normalized_terms_text(&html_to_whole_page_markdown(html))
 }
 
 /// The `502` of a terms page the console could not read: the agent reads it again or decides

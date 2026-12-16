@@ -83,8 +83,8 @@ impl CrawlerReviewRepository {
                 artifact_type,
             });
         }
-        if actor.is_agent() && labelled_by_human(&mut transaction, &listing_source_id).await? {
-            return Err(ReviewRepositoryError::HumanLabelStands(listing_source_id));
+        if actor.is_agent() {
+            check_agent_may_label(&mut transaction, &listing_source_id).await?;
         }
         let stored = store_label(
             &mut transaction,
@@ -127,9 +127,10 @@ impl CrawlerReviewRepository {
     /// Removes the label and the crawl failure state the labelled shop left, so the source starts
     /// a new failure streak and is due at once when the next scope refresh enables it again. It
     /// does not enable crawling itself, and keeps `last_crawled`, the frontier, URLs and schemas.
-    /// Clearing `TERMS_DISALLOWED` also clears the terms decision behind it, so the terms are
-    /// decided again before the source is crawled; a human who has the shop's consent records
-    /// `PARTNER_CONSENT` instead. Clearing a source without a label changes nothing and succeeds.
+    /// Clearing `TERMS_DISALLOWED` also clears the `DISALLOWED` terms decision behind it, so the
+    /// terms are decided again before the source is crawled; a human who has the shop's consent
+    /// records `PARTNER_CONSENT` instead. A label a human set by hand over another decision leaves
+    /// that decision as it is. Clearing a source without a label changes nothing and succeeds.
     pub async fn clear_source_label(
         &self,
         listing_source_id: &ListingSourceId,
@@ -137,7 +138,14 @@ impl CrawlerReviewRepository {
     ) -> Result<(), ReviewRepositoryError> {
         let mut transaction = self.pool.begin().await?;
         let cleared = clear_label(&mut transaction, listing_source_id, actor).await?;
-        let terms_cleared = cleared == Some(SourceLabel::TermsDisallowed);
+        let terms_cleared = cleared == Some(SourceLabel::TermsDisallowed)
+            && sqlx::query_scalar::<_, bool>(
+                "SELECT terms_verdict IS NOT DISTINCT FROM 'DISALLOWED' \
+                 FROM listing_sources WHERE listing_source_id = $1",
+            )
+            .bind(uuid::Uuid::from(*listing_source_id))
+            .fetch_one(&mut *transaction)
+            .await?;
         if terms_cleared {
             clear_stored_terms(
                 &mut transaction,
@@ -296,23 +304,32 @@ pub(super) async fn clear_label(
     Ok(Some(label))
 }
 
-/// Locks the ListingSource's row and answers whether a human set the label it carries, which only
-/// a human replaces; a ListingSource that does not exist is refused.
-async fn labelled_by_human(
+/// Refuses a review agent's label of the ListingSource, locking its row, while a human's label or
+/// the `TERMS_DISALLOWED` label of its terms decision stands: only a human replaces either.
+async fn check_agent_may_label(
     transaction: &mut Transaction<'_, Postgres>,
     listing_source_id: &ListingSourceId,
-) -> Result<bool, ReviewRepositoryError> {
-    sqlx::query_scalar::<_, bool>(
-        "SELECT source_labelled_by IS NOT DISTINCT FROM $2 \
+) -> Result<(), ReviewRepositoryError> {
+    let (by_human, terms_disallowed) = sqlx::query_as::<_, (bool, bool)>(
+        "SELECT source_labelled_by IS NOT DISTINCT FROM $2, \
+                source_label IS NOT DISTINCT FROM $3 \
          FROM listing_sources WHERE listing_source_id = $1 FOR UPDATE",
     )
     .bind(uuid::Uuid::from(*listing_source_id))
     .bind(ReviewActor::Human.as_str())
+    .bind(SourceLabel::TermsDisallowed.as_str())
     .fetch_optional(&mut **transaction)
     .await?
     .ok_or(ReviewRepositoryError::ListingSourceNotFound(
         *listing_source_id,
-    ))
+    ))?;
+    if by_human {
+        return Err(ReviewRepositoryError::HumanLabelStands(*listing_source_id));
+    }
+    if terms_disallowed {
+        return Err(ReviewRepositoryError::TermsLabelStands(*listing_source_id));
+    }
+    Ok(())
 }
 
 /// The label a stored name stands for; a name no label has fails closed.

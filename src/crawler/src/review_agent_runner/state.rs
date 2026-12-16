@@ -61,6 +61,11 @@ pub struct RunnerState {
     /// an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub terms_failures: BTreeMap<ListingSourceId, FailureStreak>,
+    /// Each ListingSource whose shop did not answer its robots.txt check: how many checks did in
+    /// a row, and until when the source waits before its next one. Left out while empty, so a
+    /// runner of an older build still reads the state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub terms_unreachable: BTreeMap<ListingSourceId, FailureStreak>,
     /// Each review whose page classifier processes ended without a verdict: how many did in a
     /// row, and until when the review waits before its next one. Left out while empty, so a
     /// runner of an older build still reads the state.
@@ -264,6 +269,13 @@ mod tests {
                 ListingSourceId::new(),
                 FailureStreak {
                     in_a_row: 2,
+                    until: NOW + Duration::hours(3),
+                },
+            )]),
+            terms_unreachable: BTreeMap::from([(
+                ListingSourceId::new(),
+                FailureStreak {
+                    in_a_row: 1,
                     until: NOW + Duration::hours(3),
                 },
             )]),

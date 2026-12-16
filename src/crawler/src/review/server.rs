@@ -1501,6 +1501,7 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             &json!({ "error": error.to_string(), "reason": "PAGES_NOT_INSPECTED" }),
         ),
         ReviewRepositoryError::HumanLabelStands(_) => conflict(&error, "HUMAN_LABEL"),
+        ReviewRepositoryError::TermsLabelStands(_) => conflict(&error, "TERMS_LABEL"),
         ReviewRepositoryError::TermsAlreadyDecided(_) => conflict(&error, "ALREADY_DECIDED"),
         ReviewRepositoryError::TermsCheckOnlyLabel => conflict(&error, "TERMS_CHECK_ONLY_LABEL"),
         ReviewRepositoryError::SourceNotInCrawlScope(_) => conflict(&error, "NOT_IN_CRAWL_SCOPE"),
@@ -6970,6 +6971,113 @@ Origin: http://127.0.0.1:7878/x
                 "{detail}"
             );
         }
+
+        /// Moves the source's terms check `days` into the past, as if its decision had stood
+        /// that long.
+        async fn age_terms_check(
+            pool: &sqlx::PgPool,
+            listing_source_id: ListingSourceId,
+            days: i32,
+        ) {
+            sqlx::query(
+                "UPDATE listing_sources \
+                 SET terms_decided_at = terms_decided_at - make_interval(days => $2), \
+                     terms_checked_at = terms_checked_at - make_interval(days => $2) \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(listing_source_id.as_uuid())
+            .bind(days)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("age the terms check: {error}"));
+        }
+
+        /// A recheck reads an `ALLOWED` decision's terms page live once its interval passed: the
+        /// same text lets the decision stand for another interval, changed text clears it into
+        /// the history, and with none due it answers `null`.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_recheck_an_allowed_decision_by_its_page_s_text_once_its_interval_passed() {
+            let pool = test_api::get_postgres_client().await;
+            let listing_source_id = insert_source(&pool, "Uhren Antik", "shop.example").await;
+            let reads = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let mut fetches = MockHtmlFetcher::new();
+            // The decision's read, the unchanged recheck and the changed one.
+            fetches.expect_fetch().times(3).returning({
+                let reads = Arc::clone(&reads);
+                move |url| {
+                    let read = reads.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                    let url = url.clone();
+                    Box::pin(async move {
+                        let terms = if read < 2 {
+                            "§ 1 Geltungsbereich. Diese AGB gelten für alle Bestellungen."
+                        } else {
+                            "§ 1 Geltungsbereich. Diese AGB gelten für alle Bestellungen. \
+                             § 9 Das automatisierte Auslesen ist untersagt."
+                        };
+                        Ok(FetchedHtml {
+                            html: format!("<main><h1>AGB</h1><p>{terms}</p></main>"),
+                            final_url: url,
+                            status: reqwest::StatusCode::OK,
+                        })
+                    })
+                }
+            });
+            let server = ReviewServer::new(
+                CrawlerReviewRepository::new(pool.clone()),
+                ReviewServerConfig {
+                    bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+                    auth_token: Some(TOKEN.to_owned()),
+                    agent_tokens: Some(ReviewAgentTokens::of(AUTHOR_TOKEN, REVIEWER_TOKEN)),
+                    local_mutations_without_token: false,
+                    max_concurrent_live_jobs: DEFAULT_MAX_CONCURRENT_LIVE_JOBS,
+                },
+                Arc::new(fetches),
+            );
+            let (status, decided) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("POST /api/source-terms/{listing_source_id}"),
+                &json!({
+                    "verdict": "ALLOWED",
+                    "note": "/agb has sales terms only",
+                    "terms_urls": ["https://shop.example/agb"],
+                })
+                .to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {decided}");
+            let recheck = "POST /api/source-terms/recheck";
+            let (_, none_due) = send_as(&server, AUTHOR_TOKEN, recheck, "{}").await;
+            assert_eq!(none_due, json!({ "rechecked": null, "due": false }));
+
+            age_terms_check(&pool, listing_source_id, 31).await;
+            let (status, unchanged) = send_as(&server, AUTHOR_TOKEN, recheck, "{}").await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {unchanged}");
+            assert_eq!(
+                unchanged["rechecked"]["outcome"], "UNCHANGED",
+                "{unchanged}"
+            );
+            let detail_route = format!("GET /api/listing-sources/{listing_source_id}");
+            let (_, detail) = send(&server, &detail_route, "").await;
+            assert_eq!(detail["terms"]["verdict"], "ALLOWED", "{detail}");
+            let (_, none_due) = send_as(&server, AUTHOR_TOKEN, recheck, "{}").await;
+            assert_eq!(none_due["rechecked"], json!(null), "another interval");
+
+            age_terms_check(&pool, listing_source_id, 31).await;
+            let (_, changed) = send_as(&server, AUTHOR_TOKEN, recheck, "{}").await;
+            assert_eq!(changed["rechecked"]["outcome"], "CHANGED", "{changed}");
+            let (_, detail) = send(&server, &detail_route, "").await;
+            assert!(detail["terms"].is_null(), "{detail}");
+            assert_eq!(
+                detail["terms_history"].as_array().map(|history| history
+                    .iter()
+                    .map(|event| event["event"].clone())
+                    .collect::<Vec<_>>()),
+                Some(vec![json!("DECIDED"), json!("TERMS_CHANGED")]),
+                "{detail}"
+            );
+            assert_eq!(reads.load(std::sync::atomic::Ordering::SeqCst), 3);
+        }
     }
     mod url_pattern_exclusion {
         use super::needs_repair::{AUTHOR_TOKEN, REVIEWER_TOKEN, send_as};
@@ -7111,6 +7219,56 @@ Origin: http://127.0.0.1:7878/x
                 "{detail}"
             );
             assert_eq!(detail["label_history"].as_array().map(Vec::len), Some(1));
+        }
+
+        /// The `TERMS_DISALLOWED` label the agents' terms decision set stands against their own
+        /// labels too: only a human replaces it, so a park label that expires never drops it.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_refuse_the_author_agent_a_label_over_the_terms_label() {
+            let (server, review_id) = pending_review_server().await;
+            let (_, review) = send(&server, &format!("GET /api/reviews/{review_id}"), "").await;
+            let listing_source_id = review["review"]["listing_source_id"]
+                .as_str()
+                .unwrap_or_else(|| panic!("review without ListingSource: {review}"))
+                .to_owned();
+            sqlx::query(
+                "UPDATE listing_sources \
+                 SET crawl_enabled = FALSE, source_label = 'TERMS_DISALLOWED', \
+                     source_label_note = '“Automated access to this shop is prohibited.” (https://shop.example/agb)', \
+                     source_labelled_at = NOW(), source_labelled_by = 'AGENT_AUTHOR' \
+                 WHERE listing_source_id = $1",
+            )
+            .bind(
+                listing_source_id
+                    .parse::<listing_source_core::ListingSourceId>()
+                    .unwrap_or_else(|error| panic!("{error}"))
+                    .as_uuid(),
+            )
+            .execute(&test_api::get_postgres_client().await)
+            .await
+            .unwrap_or_else(|error| panic!("label the source: {error}"));
+
+            let (status, refused) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("POST /api/reviews/{review_id}/source-label"),
+                &json!({ "label": "BOT_PROTECTION", "note": "/ answered a challenge three times" })
+                    .to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 409"), "{status} {refused}");
+            assert_eq!(refused["reason"], "TERMS_LABEL", "{refused}");
+            let (_, detail) = send(
+                &server,
+                &format!("GET /api/listing-sources/{listing_source_id}"),
+                "",
+            )
+            .await;
+            assert_eq!(
+                detail["source_label"]["label"],
+                json!("TERMS_DISALLOWED"),
+                "{detail}"
+            );
         }
     }
     mod console_lists {

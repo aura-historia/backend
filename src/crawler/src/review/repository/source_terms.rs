@@ -21,30 +21,28 @@ use sqlx::{PgConnection, Postgres, Row, Transaction};
 use time::{Duration, OffsetDateTime};
 use url::Url;
 
-/// The most `ALLOWED` decisions one recheck reads the terms of, so a backlog of due rechecks is
-/// read over several runs and each call stays within the live fetches' deadline.
-pub const MAX_TERMS_RECHECKS_PER_CALL: i64 = 10;
-
 /// Whether the agents decide the terms of the ListingSource `s` again while a decision stands: its
 /// retry time has come. Binds nothing.
 pub(crate) const TERMS_RETRY_DUE: &str = "COALESCE(s.terms_retry_at <= NOW(), FALSE)";
 
-/// How many `UNDECIDED` decisions the review agents made for the ListingSource `s` since a human
-/// last decided or cleared its terms. Binds nothing.
-const AGENT_UNDECIDED_SINCE_HUMAN: &str = "(SELECT COUNT(*) \
+/// How many `UNDECIDED` decisions the review agents made for the ListingSource `s` in a row: since
+/// its terms history last recorded anything else, such as a human's decision, a verdict that
+/// decided, a clear or changed terms. Binds nothing.
+const AGENT_UNDECIDED_IN_A_ROW: &str = "(SELECT COUNT(*) \
      FROM listing_source_terms_events e \
      WHERE e.listing_source_id = s.listing_source_id \
        AND e.terms_verdict = 'UNDECIDED' AND e.actor IN ('AGENT_AUTHOR', 'AGENT_REVIEWER') \
        AND e.occurred_at > COALESCE( \
            (SELECT MAX(h.occurred_at) FROM listing_source_terms_events h \
-            WHERE h.listing_source_id = s.listing_source_id AND h.actor = 'HUMAN'), \
+            WHERE h.listing_source_id = s.listing_source_id \
+              AND (h.terms_verdict IS DISTINCT FROM 'UNDECIDED' \
+                   OR h.actor NOT IN ('AGENT_AUTHOR', 'AGENT_REVIEWER'))), \
            '-infinity'::timestamptz))";
 
 /// Whether the agents' next try of the ListingSource `s` is their final round: they decided
-/// `UNDECIDED` at least `$2` times ([`AGENT_UNDECIDED_BEFORE_FINAL_ROUND`]) since a human last
-/// decided or cleared its terms. Binds `$2`.
+/// `UNDECIDED` at least `$2` times in a row ([`AGENT_UNDECIDED_BEFORE_FINAL_ROUND`]). Binds `$2`.
 pub(crate) fn agent_final_round_due() -> String {
-    format!("({AGENT_UNDECIDED_SINCE_HUMAN} >= $2)")
+    format!("({AGENT_UNDECIDED_IN_A_ROW} >= $2)")
 }
 
 /// What a decision reads of its source under the source's row lock.
@@ -80,14 +78,18 @@ impl CrawlerReviewRepository {
             ));
         }
         let mut transaction = self.pool.begin().await?;
-        let source = lock_source(&mut transaction, listing_source_id).await?;
+        // The agents' decision lock comes before the source's row, in the order an approval
+        // takes them, so a terms decision and an approval of the same source never deadlock.
         if actor.is_agent() {
-            check_agent_may_decide(listing_source_id, &source)?;
             check_agent_decision_rate(
                 &mut transaction,
                 self.agent_decisions.limits().max_decisions_per_hour,
             )
             .await?;
+        }
+        let source = lock_source(&mut transaction, listing_source_id).await?;
+        if actor.is_agent() {
+            check_agent_may_decide(listing_source_id, &source)?;
         }
         let park = self.agent_decisions.park_schedule();
         let (label_effect, label) = match (decision.refusing_clause(), source.label) {
@@ -209,6 +211,9 @@ impl CrawlerReviewRepository {
             .is_some_and(|(_, labelled_by)| labelled_by == ReviewActor::Human)
         {
             return Ok(None);
+        }
+        if actor.is_agent() {
+            check_agent_may_decide(listing_source_id, &source)?;
         }
         let stored = store_label(
             &mut transaction,
@@ -449,7 +454,7 @@ async fn retry_after(
 ) -> Result<Option<Duration>, sqlx::Error> {
     Ok(match verdict {
         TermsVerdict::Undecided if actor.is_agent() => {
-            let undecided = agent_undecided_since_human(connection, listing_source_id).await?;
+            let undecided = agent_undecided_in_a_row(connection, listing_source_id).await?;
             Some(park.terms_retry_after(undecided.saturating_add(1)))
         }
         TermsVerdict::NoTerms => Some(Duration::days(TERMS_RECHECK_INTERVAL_DAYS)),
@@ -489,7 +494,7 @@ async fn store_terms(
              terms_fingerprint = $6, terms_decided_at = NOW(), terms_decided_by = $7, \
              terms_checked_at = CASE WHEN $6::text IS NULL THEN NULL ELSE NOW() END, \
              terms_retry_at = NOW() + make_interval(secs => $8::float8), \
-             terms_backfill = FALSE, updated = NOW() \
+             terms_backfill = FALSE, terms_crawl_host = crawl_host, updated = NOW() \
          WHERE listing_source_id = $1 \
          RETURNING terms_decided_at, terms_checked_at, terms_retry_at",
     )
@@ -530,14 +535,14 @@ async fn store_terms(
     })
 }
 
-/// How many `UNDECIDED` decisions the review agents made for the ListingSource since a human last
-/// decided or cleared its terms, before the one being stored.
-async fn agent_undecided_since_human(
+/// How many `UNDECIDED` decisions the review agents made for the ListingSource in a row, before
+/// the one being stored.
+async fn agent_undecided_in_a_row(
     connection: &mut PgConnection,
     listing_source_id: &ListingSourceId,
 ) -> Result<u32, sqlx::Error> {
     let count = sqlx::query_scalar::<_, i64>(sqlx::AssertSqlSafe(format!(
-        "SELECT {AGENT_UNDECIDED_SINCE_HUMAN} FROM listing_sources s \
+        "SELECT {AGENT_UNDECIDED_IN_A_ROW} FROM listing_sources s \
          WHERE s.listing_source_id = $1"
     )))
     .bind(uuid::Uuid::from(*listing_source_id))
@@ -559,6 +564,7 @@ pub(super) async fn clear_stored_terms(
          SET terms_verdict = NULL, terms_note = NULL, terms_clause = NULL, terms_urls = '{}', \
              terms_fingerprint = NULL, terms_decided_at = NULL, terms_decided_by = NULL, \
              terms_checked_at = NULL, terms_retry_at = NULL, terms_backfill = FALSE, \
+             terms_crawl_host = NULL, \
              updated = NOW() \
          WHERE listing_source_id = $1",
     )

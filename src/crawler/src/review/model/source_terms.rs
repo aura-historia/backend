@@ -5,7 +5,11 @@
 //! `docs/provider-eligibility.md#crawl-eligibility`; the gate and its schedule in
 //! `docs/crawler/README.md#terms-check`.
 
-use super::{ParkSchedule, ReviewActor, SourceLabel, SourceLabelError, SourceLabelNote};
+use super::source_label::is_quotation_mark;
+use super::{
+    MAX_SOURCE_LABEL_NOTE_CHARS, ParkSchedule, ReviewActor, SourceLabel, SourceLabelError,
+    SourceLabelNote,
+};
 use crate::authoring::CrawlerAuthoringMode;
 use listing_source_core::ListingSourceId;
 use schemars::JsonSchema;
@@ -119,14 +123,14 @@ pub const TERMS_RECHECK_INTERVAL_DAYS: i64 = 30;
 /// still retry it daily: most come from a terms page that was out of reach for the moment.
 pub const AGENT_UNDECIDED_RETRY_HOURS: i64 = 24;
 
-/// How many daily `UNDECIDED` decisions of the review agents a source gets, since a human last
-/// decided or cleared its terms, before the agents give it their final round; every later try is a
+/// How many daily `UNDECIDED` decisions of the review agents in a row a source gets, since its
+/// terms history last recorded anything else, before the agents give it their final round; every later try is a
 /// final round too, on the park schedule.
 pub const AGENT_UNDECIDED_BEFORE_FINAL_ROUND: u32 = 3;
 
 impl ParkSchedule {
-    /// The wait after a source's `undecided`-th agent `UNDECIDED` terms decision since a human last
-    /// decided or cleared them, the one just decided included: a day while the agents retry it
+    /// The wait after a source's `undecided`-th agent `UNDECIDED` terms decision in a row, the one
+    /// just decided included: a day while the agents retry it
     /// daily and before their final round, then the park schedule from its first interval on.
     pub fn terms_retry_after(&self, undecided: u32) -> Duration {
         if undecided <= AGENT_UNDECIDED_BEFORE_FINAL_ROUND {
@@ -200,6 +204,15 @@ pub struct RefusingClause {
 }
 
 impl RefusingClause {
+    fn new(clause: TermsClause, page: Url) -> Result<Self, SourceLabelError> {
+        let label_note = terms_label_note(&clause, &page)?;
+        Ok(Self {
+            clause,
+            page,
+            label_note,
+        })
+    }
+
     pub fn clause(&self) -> &TermsClause {
         &self.clause
     }
@@ -211,6 +224,29 @@ impl RefusingClause {
     pub fn label_note(&self) -> &SourceLabelNote {
         &self.label_note
     }
+}
+
+/// The note of the `TERMS_DISALLOWED` label of `clause` on `page`: the clause in quotation marks,
+/// its own quotation marks turned into apostrophes so the note's quote stays one, then the page's
+/// URL. A clause too long to leave the URL room in a note is cut with an ellipsis; the URL is never
+/// cut.
+fn terms_label_note(clause: &TermsClause, page: &Url) -> Result<SourceLabelNote, SourceLabelError> {
+    let link = format!(" ({page})");
+    let room = MAX_SOURCE_LABEL_NOTE_CHARS.saturating_sub(link.chars().count() + 2);
+    let quoted: Vec<char> = clause
+        .as_str()
+        .chars()
+        .map(|c| if is_quotation_mark(c) { '\'' } else { c })
+        .collect();
+    let quoted: String = if quoted.len() > room {
+        quoted[..room.saturating_sub(1)]
+            .iter()
+            .chain(std::iter::once(&'…'))
+            .collect()
+    } else {
+        quoted.into_iter().collect()
+    };
+    SourceLabelNote::try_from(format!("“{quoted}”{link}"))
 }
 
 /// A terms decision as decided: the verdict, the terms pages read, the clause of a `DISALLOWED`
@@ -272,13 +308,7 @@ impl TermsDecision {
                 if !pages.contains(&page) {
                     return Err(TermsDecisionError::DisallowedNeedsClause);
                 }
-                let label_note =
-                    SourceLabelNote::try_from(format!("“{}” ({page})", clause.as_str()))?;
-                Some(RefusingClause {
-                    clause,
-                    page,
-                    label_note,
-                })
+                Some(RefusingClause::new(clause, page)?)
             }
             (TermsVerdict::Disallowed, None) => {
                 return Err(TermsDecisionError::DisallowedNeedsClause);
@@ -311,16 +341,26 @@ impl TermsDecision {
     }
 
     /// The same decision with its terms pages as the source's crawl host spells them, in their
-    /// order; `pages` holds one URL for each of [`Self::terms_urls`].
-    pub fn with_pages(mut self, pages: Vec<Url>) -> Self {
-        if let Some(refusing) = self.refusing_clause.as_mut()
-            && let Some(position) = self.terms_urls.iter().position(|url| url == &refusing.page)
-            && let Some(page) = pages.get(position)
-        {
-            refusing.page = page.clone();
+    /// order and once each, and its label note linking the refusing clause's page in that
+    /// spelling; `pages` holds one URL for each of [`Self::terms_urls`].
+    pub fn with_pages(mut self, pages: Vec<Url>) -> Result<Self, TermsDecisionError> {
+        if let Some(refusing) = self.refusing_clause.take() {
+            let page = self
+                .terms_urls
+                .iter()
+                .position(|url| url == &refusing.page)
+                .and_then(|position| pages.get(position))
+                .cloned()
+                .unwrap_or(refusing.page);
+            self.refusing_clause = Some(RefusingClause::new(refusing.clause, page)?);
         }
-        self.terms_urls = pages;
-        self
+        self.terms_urls = Vec::with_capacity(pages.len());
+        for page in pages {
+            if !self.terms_urls.contains(&page) {
+                self.terms_urls.push(page);
+            }
+        }
+        Ok(self)
     }
 }
 
@@ -639,6 +679,77 @@ mod tests {
             .is_ok(),
             "the label note passes the label's own rule"
         );
+    }
+
+    /// The label note links the page as the crawl host spells it, keeps its quote one quote when
+    /// the clause quotes a word itself, and cuts a clause rather than its link when both would
+    /// not fit; the pages that spelling makes one are named once.
+    #[test]
+    fn should_keep_the_label_note_a_valid_quote_and_link_of_the_page_the_source_reads() {
+        let label = |note: &SourceLabelNote| {
+            crate::review::model::SourceLabelRequest::new(
+                SourceLabel::TermsDisallowed,
+                Some(note.clone()),
+            )
+        };
+        let decision = TermsDecision::new(
+            TermsVerdict::Disallowed,
+            vec![
+                url("http://shop.example/agb"),
+                url("http://www.shop.example/agb"),
+            ],
+            Some((
+                clause("Der Einsatz von \"Bots\" ist untersagt."),
+                url("http://www.shop.example/agb"),
+            )),
+            note("§ 7 bans bots"),
+        )
+        .and_then(|decision| {
+            decision.with_pages(vec![
+                url("https://www.shop.example/agb"),
+                url("https://www.shop.example/agb"),
+            ])
+        })
+        .unwrap_or_else(|error| panic!("{error}"));
+
+        assert_eq!(decision.terms_urls(), [url("https://www.shop.example/agb")]);
+        let refusing = decision
+            .refusing_clause()
+            .unwrap_or_else(|| panic!("a clause"));
+        assert_eq!(refusing.page(), &url("https://www.shop.example/agb"));
+        assert_eq!(
+            refusing.clause().as_str(),
+            "Der Einsatz von \"Bots\" ist untersagt.",
+            "the clause itself stays word for word"
+        );
+        assert_eq!(
+            refusing.label_note().as_str(),
+            "“Der Einsatz von 'Bots' ist untersagt.” (https://www.shop.example/agb)"
+        );
+        assert!(label(refusing.label_note()).is_ok());
+
+        let long_page = url(&format!("https://shop.example/{}", "agb/".repeat(60)));
+        let long = TermsDecision::new(
+            TermsVerdict::Disallowed,
+            vec![long_page.clone()],
+            Some((
+                clause(&"Automatisiertes Auslesen ist untersagt. ".repeat(7)),
+                long_page.clone(),
+            )),
+            note("§ 7 bans scraping"),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        let note = long
+            .refusing_clause()
+            .unwrap_or_else(|| panic!("a clause"))
+            .label_note();
+        assert_eq!(note.as_str().chars().count(), MAX_SOURCE_LABEL_NOTE_CHARS);
+        assert!(
+            note.as_str().ends_with(&format!("…” ({long_page})")),
+            "{}",
+            note.as_str()
+        );
+        assert!(label(note).is_ok());
     }
 
     #[test]

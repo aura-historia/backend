@@ -6,7 +6,8 @@
 //! The report carries the refusal only as its kind and free text (`server_answer`) and no retry
 //! time, and the console answers the retry time to the reviewer, not to the runner. The runner therefore
 //! computes the time the console computes: the agents' approvals and rejections of the last hour
-//! come from the event trail it already reads, the cap from the console's limits, and the wait
+//! come from the event trail it already reads, their terms decisions from the runner's terms
+//! ledger, the cap from the console's limits, and the wait
 //! ends when enough of the oldest decisions leave the hour (`agent_decision_wait` in
 //! `review/repository/verdicts.rs`). The operator contract is in `docs/crawler/operations.md`
 //! (review agent runner).
@@ -56,8 +57,11 @@ pub fn report_shows_decision_cap(report: &ReviewerReport) -> bool {
 /// `retry_after_secs`. `None` while the cap has room at `now`. `events` is the trail since at least
 /// `now - DECISION_WINDOW`, oldest first; decisions that already left the hour do not change the
 /// answer, so a trail read from further back is safe against a runner clock ahead of the console.
+/// `terms_decided` are the times of the agents' terms decisions the console counts too, each at
+/// or after the decision, which can only put the answer later.
 pub fn decision_cap_resumes_at(
     events: &[ReviewEventEntry],
+    terms_decided: &[OffsetDateTime],
     limits: &AgentLimits,
     now: OffsetDateTime,
 ) -> Option<OffsetDateTime> {
@@ -65,6 +69,7 @@ pub fn decision_cap_resumes_at(
         .iter()
         .filter(|event| is_counted_decision(event))
         .map(|event| event.created)
+        .chain(terms_decided.iter().copied())
         .collect();
     decided.sort_unstable();
     let cap = usize::try_from(limits.max_decisions_per_hour.get()).unwrap_or(usize::MAX);
@@ -195,7 +200,7 @@ mod tests {
             event(ReviewActor::AgentReviewer, ReviewEventAction::Approved, 5),
         ];
 
-        let resume = decision_cap_resumes_at(&events, &limits(2), NOW);
+        let resume = decision_cap_resumes_at(&events, &[], &limits(2), NOW);
 
         // Three decisions against a cap of 2: the two oldest must leave the hour before one more
         // fits, so the wait ends when the second oldest does.
@@ -217,15 +222,15 @@ mod tests {
 
         let expected = Some(NOW - Duration::minutes(40) + DECISION_WINDOW);
         assert_eq!(
-            decision_cap_resumes_at(&in_the_hour, &limits(2), NOW),
+            decision_cap_resumes_at(&in_the_hour, &[], &limits(2), NOW),
             expected
         );
         assert_eq!(
-            decision_cap_resumes_at(&from_further_back, &limits(2), NOW),
+            decision_cap_resumes_at(&from_further_back, &[], &limits(2), NOW),
             expected
         );
         assert_eq!(
-            decision_cap_resumes_at(&from_further_back[..2], &limits(2), NOW),
+            decision_cap_resumes_at(&from_further_back[..2], &[], &limits(2), NOW),
             None,
             "decisions that all left the hour leave room"
         );
@@ -244,9 +249,15 @@ mod tests {
             event(ReviewActor::AgentAuthor, ReviewEventAction::Approved, 10),
         ];
 
-        assert_eq!(decision_cap_resumes_at(&events, &limits(2), NOW), None);
+        assert_eq!(decision_cap_resumes_at(&events, &[], &limits(2), NOW), None);
         assert_eq!(
-            decision_cap_resumes_at(&events, &limits(1), NOW),
+            decision_cap_resumes_at(&events, &[NOW - Duration::minutes(30)], &limits(2), NOW),
+            Some(NOW - Duration::minutes(30) + DECISION_WINDOW),
+            "the agents' terms decisions count against the cap too: the one of 30 minutes ago \
+             must leave the hour before one more fits"
+        );
+        assert_eq!(
+            decision_cap_resumes_at(&events, &[], &limits(1), NOW),
             Some(NOW - Duration::minutes(10) + DECISION_WINDOW)
         );
     }

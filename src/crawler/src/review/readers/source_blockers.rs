@@ -161,9 +161,9 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
         SourceBlocker::CrawlingOff => {
             both("source_label IS NULL AND NOT crawl_enabled AND NOT in_crawl_scope")
         }
-        SourceBlocker::StartsNextRefresh => {
-            both("source_label IS NULL AND NOT crawl_enabled AND in_crawl_scope")
-        }
+        SourceBlocker::StartsNextRefresh => both(
+            "source_label IS NULL AND NOT crawl_enabled AND in_crawl_scope AND NOT terms_withhold",
+        ),
         SourceBlocker::UrlPatternInReview => {
             both("crawl_enabled AND NOT pattern_found AND pending_url_pattern_reviews > 0")
         }

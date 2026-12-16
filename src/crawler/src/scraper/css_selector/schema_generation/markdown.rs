@@ -39,6 +39,15 @@ pub fn html_to_agent_page_markdown(input: &str) -> String {
     )
 }
 
+/// The whole markdown of the page `input`, without the view's size limits: what the terms check
+/// reads, quotes from and fingerprints, where a long page's last clause must not be cut off.
+pub fn html_to_whole_page_markdown(input: &str) -> String {
+    let mut writer = MarkdownWriter::default();
+    writer.children(&parsed_page_as_shown(input));
+    writer.flush();
+    writer.lines.into_iter().map(|line| line + "\n").collect()
+}
+
 /// The lines written so far, the text of the line being written, and the prefixes of the block
 /// it is in: `prefix` for its next line, `continuation` for the lines after.
 #[derive(Default)]
@@ -211,6 +220,27 @@ fn normalized(raw: &str) -> Option<String> {
 mod tests {
     use super::*;
     use crate::scraper::css_selector::product_schema_service::html_to_agent_page_outline;
+
+    /// A terms page longer than the markdown view's limits keeps its last clause in the whole
+    /// markdown the terms check reads, as the view would not.
+    #[test]
+    fn should_keep_the_whole_page_beyond_the_view_s_limits() {
+        let sections: String = (0..3_000)
+            .map(|section| format!("<p>§ {section} Ordinary terms of sale.</p>"))
+            .collect();
+        let html = format!(
+            "<html><body><main>{sections}<p>Automated extraction of this shop is prohibited.</p></main></body></html>"
+        );
+
+        assert!(!html_to_agent_page_markdown(&html).contains("Automated extraction"));
+        let whole = html_to_whole_page_markdown(&html);
+        assert!(
+            whole.starts_with("§ 0 Ordinary terms of sale.\n"),
+            "{}",
+            &whole[..80]
+        );
+        assert!(whole.ends_with("Automated extraction of this shop is prohibited.\n"));
+    }
 
     #[test]
     fn should_write_headings_paragraphs_lists_tables_and_prices_as_markdown() {

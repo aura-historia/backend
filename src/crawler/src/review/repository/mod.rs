@@ -86,7 +86,6 @@ pub use schema_audit::{
 pub(crate) use schema_audit::{audit_findings_of, audit_request_note_of};
 pub use schema_payload::ProductSchemaCandidateFailure;
 pub use source_park::MAX_PARK_RETRIES_PER_CALL;
-pub use source_terms::MAX_TERMS_RECHECKS_PER_CALL;
 pub(crate) use source_terms::{TERMS_RETRY_DUE, agent_final_round_due};
 pub use url_pattern_narrowing::{
     MAX_EXCLUSION_CHARS, ProposedUrlPatternNarrowing, URL_PATTERN_NARROWING_REASON,
@@ -202,6 +201,10 @@ pub enum ReviewRepositoryError {
     InvalidSourceLabel(#[from] crate::review::model::SourceLabelError),
     #[error("a human labelled ListingSource {0}; only a human replaces it")]
     HumanLabelStands(ListingSourceId),
+    #[error(
+        "ListingSource {0} is labelled TERMS_DISALLOWED by its terms decision; only a human replaces it"
+    )]
+    TermsLabelStands(ListingSourceId),
     #[error(
         "ListingSource {0} has a terms decision the agents do not decide again yet; only a human decides it again or clears it"
     )]

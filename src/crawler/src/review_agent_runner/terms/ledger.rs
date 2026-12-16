@@ -172,6 +172,25 @@ impl TermsEntry {
     }
 }
 
+/// When the terms processes the ledger records since `since` ended with a decision the console
+/// counts against the agents' cap: their own, or the runner's `UNDECIDED` after them.
+pub fn decided_since(state_dir: &Path, since: OffsetDateTime) -> Vec<OffsetDateTime> {
+    entries_since(state_dir, since)
+        .into_iter()
+        .filter_map(|entry| match entry {
+            TermsEntry::Process(record) => Some(
+                std::iter::repeat_n(
+                    record.finished,
+                    usize::from(record.decided().is_some()) + usize::from(record.handed_over),
+                )
+                .collect::<Vec<_>>(),
+            ),
+            TermsEntry::Robots(_) | TermsEntry::Recheck(_) => None,
+        })
+        .flatten()
+        .collect()
+}
+
 #[derive(Debug, thiserror::Error)]
 #[error("cannot write the terms ledger {}", path.display())]
 pub struct TermsLedgerError {
@@ -275,6 +294,38 @@ mod tests {
             total_cost_usd: cost,
             ..TermsRecord::of(&super::super::tests::queued_source(0))
         })
+    }
+
+    #[test]
+    fn should_time_each_decision_the_console_counts_against_the_agents_cap() {
+        let directory = crate::review_agent_runner::ledger::tests::StateDirectory::new();
+        let decided = |finished, verdict: Option<&str>, handed_over| {
+            let TermsEntry::Process(record) = process(finished, 0.0) else {
+                unreachable!()
+            };
+            TermsEntry::Process(TermsRecord {
+                stored: Some(StoredTerms {
+                    verdict: verdict.map(str::to_owned),
+                    ..StoredTerms::default()
+                }),
+                handed_over,
+                ..record
+            })
+        };
+        for entry in [
+            decided(NOW - Duration::hours(2), Some("ALLOWED"), false),
+            decided(NOW - Duration::minutes(30), Some("NO_TERMS"), false),
+            decided(NOW - Duration::minutes(20), None, true),
+            decided(NOW - Duration::minutes(10), None, false),
+            recheck(NOW - Duration::minutes(5)),
+        ] {
+            append(directory.path(), &entry).unwrap_or_else(|error| panic!("{error}"));
+        }
+
+        assert_eq!(
+            decided_since(directory.path(), NOW - Duration::hours(1)),
+            [NOW - Duration::minutes(30), NOW - Duration::minutes(20)]
+        );
     }
 
     #[test]

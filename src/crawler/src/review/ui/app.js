@@ -2784,14 +2784,16 @@ function renderSourceTerms(source) {
     const terms = source.terms;
     const line = terms
         ? `${termsVerdictBadge(terms.verdict)} by ${escapeHtml(actorWord(terms.decided_by))} ${timeBadge(terms.decided_at, 'Decided')}${terms.clause ? ` · “${escapeHtml(terms.clause)}”` : ''} · ${escapeHtml(terms.note)}${terms.terms_urls.length ? ` · ${termsPageLinks(terms.terms_urls)}` : ''}${terms.retry_at ? ` · checked again ${escapeHtml(untilText(terms.retry_at))}` : ''}`
-        : '<span class="badge badge-neutral">Terms not checked</span> the agents check them before the source is crawled';
+        : '<span class="badge badge-neutral">Terms not checked</span> in agent mode the terms check decides them before the source is crawled';
     const history = (source.terms_history || []).map(event => {
         const what = event.event === 'DECIDED' ? termsVerdictBadge(event.verdict)
             : `<span class="badge badge-neutral">${escapeHtml(TERMS_EVENTS[event.event] || event.event)}</span>`;
+        const clause = event.clause ? ` · “${escapeHtml(event.clause)}”` : '';
         const note = event.note ? ` · ${escapeHtml(event.note)}` : '';
-        return `<li>${what} by ${escapeHtml(actorWord(event.actor))} ${timeBadge(event.occurred_at, 'At')}${note}</li>`;
+        const pages = (event.terms_urls || []).length ? ` · ${termsPageLinks(event.terms_urls)}` : '';
+        return `<li>${what} by ${escapeHtml(actorWord(event.actor))} ${timeBadge(event.occurred_at, 'At')}${clause}${note}${pages}</li>`;
     }).join('');
-    const clear = terms ? ` <button class="btn-link" onclick="clearSourceTerms('${id}')" title="The agents check the terms again; where the terms gate holds, crawling stops until then" type="button">Clear</button>` : '';
+    const clear = terms ? ` <button class="btn-link" onclick="clearSourceTerms('${id}')" title="The terms are decided again; in agent mode crawling stops until the terms check decides them" type="button">Clear</button>` : '';
     return `<div class="status-line"><span class="badge badge-kind">Terms</span><div class="status-line-text">${line} · <button class="btn-link" onclick="recordPartnerConsent('${id}')" title="The shop agreed in writing to be crawled, whatever its terms say" type="button">Record partner consent</button>${clear}</div></div>
       ${history ? `<details class="label-history"><summary>Terms history (${formatCount(source.terms_history.length)})</summary><ul>${history}</ul></details>` : ''}`;
 }

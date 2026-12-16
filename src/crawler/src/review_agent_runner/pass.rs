@@ -611,7 +611,11 @@ impl Pass<'_> {
             .await
         {
             Ok(trail) if !trail.truncated => {
-                match decision_cap_resumes_at(&trail.events, &self.limits, now) {
+                let terms_decided = super::terms::decided_since(
+                    &self.settings.state_dir,
+                    now - DECISION_WINDOW - CLOCK_MARGIN,
+                );
+                match decision_cap_resumes_at(&trail.events, &terms_decided, &self.limits, now) {
                     Some(until) => until,
                     None => {
                         warn!(

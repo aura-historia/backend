@@ -288,29 +288,38 @@ fn admitting_verdicts() -> String {
         .join(", ")
 }
 
-/// Clears the terms decision of each source of `ids`, whose crawl root moved to another site, and
-/// records the clear as the crawler's in its terms history, so the source waits for a decision of
-/// the new site's terms.
-async fn clear_terms_of_moved_roots(
+/// Clears the terms decision of each source of the scope whose crawl host, as the scope gives it
+/// in `crawl_hosts`, is not the host the decision was made for, and records the clear as the
+/// crawler's in its terms history: another site's terms were not read, so the source waits for a
+/// decision of them. A source the scope gives no crawl host, or whose decision names none, keeps
+/// its decision; the same host under another crawl root path or `www.` spelling keeps it too.
+async fn clear_terms_of_other_hosts(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ids: &[uuid::Uuid],
+    crawl_hosts: &[Option<String>],
 ) -> Result<(), sqlx::Error> {
     sqlx::query(
-        "WITH moved AS ( \
-             SELECT listing_source_id, terms_verdict IS NOT NULL AS was_decided \
-             FROM listing_sources WHERE listing_source_id = ANY($1)), \
+        "WITH other_host AS ( \
+             SELECT s.listing_source_id FROM listing_sources s \
+             JOIN UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host) \
+               ON s.listing_source_id = scope.listing_source_id \
+             WHERE s.terms_verdict IS NOT NULL \
+               AND s.terms_crawl_host IS NOT NULL \
+               AND scope.crawl_host IS NOT NULL \
+               AND s.terms_crawl_host <> scope.crawl_host), \
          cleared AS ( \
              UPDATE listing_sources s \
              SET terms_verdict = NULL, terms_note = NULL, terms_clause = NULL, \
                  terms_urls = '{}', terms_fingerprint = NULL, terms_decided_at = NULL, \
                  terms_decided_by = NULL, terms_checked_at = NULL, terms_retry_at = NULL, \
-                 terms_backfill = FALSE, updated = NOW() \
-             FROM moved WHERE s.listing_source_id = moved.listing_source_id \
-             RETURNING s.listing_source_id, moved.was_decided) \
+                 terms_backfill = FALSE, terms_crawl_host = NULL, updated = NOW() \
+             FROM other_host WHERE s.listing_source_id = other_host.listing_source_id \
+             RETURNING s.listing_source_id) \
          INSERT INTO listing_source_terms_events (listing_source_id, event_kind, actor) \
-         SELECT listing_source_id, 'CLEARED', 'SYSTEM' FROM cleared WHERE was_decided",
+         SELECT listing_source_id, 'CLEARED', 'SYSTEM' FROM cleared",
     )
     .bind(ids)
+    .bind(crawl_hosts)
     .execute(&mut **transaction)
     .await?;
     Ok(())
@@ -441,19 +450,18 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         .bind(&moved_ids)
         .execute(&mut *transaction)
         .await?;
-        // A moved root may present another site, whose terms are not the ones decided: the source
-        // waits for a new terms decision, and a backfill source loses its pass. A domain move the
-        // shop's own redirects showed presents the same shop, whose terms stand.
-        let redecided_ids = moved_ids
+        // A source the scope gives another crawl host than its terms were decided for waits for a
+        // decision of the new site's terms, a domain move included: its terms pages are not on it.
+        let scope_hosts = listing_sources
             .iter()
-            .filter(|id| {
-                !applied_domain_moves
-                    .iter()
-                    .any(|applied| applied.listing_source_id == **id && applied.pattern_moved)
+            .map(|listing_source| {
+                listing_source
+                    .crawl_root
+                    .as_ref()
+                    .map(|root| root.host().to_owned())
             })
-            .copied()
             .collect::<Vec<_>>();
-        clear_terms_of_moved_roots(&mut transaction, &redecided_ids).await?;
+        clear_terms_of_other_hosts(&mut transaction, &scope_ids, &scope_hosts).await?;
 
         for listing_source in listing_sources {
             // A source is crawled while the scope admits it with a crawl root, no label stands

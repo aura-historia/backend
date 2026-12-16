@@ -138,8 +138,9 @@ images, photos or texts, a ban on commercial use of the content without a text a
 reservation, and ordinary sales, payment, delivery and withdrawal terms. A shop that publishes no
 terms is crawled. Terms that cannot be read or judged keep the source uncrawled until they can.
 
-A partner's written consent overrides its terms; only a human records it. Decided terms are
-checked again every 30 days, and a change in their text is decided anew. A source that turns
+A partner's written consent overrides its terms; only a human records it. Terms that admit
+crawling are checked again every 30 days, and a change in their text is decided anew; a
+`TERMS_DISALLOWED` decision stands until a human clears it. A source that turns
 `TERMS_DISALLOWED` stops being crawled; the listings it already published are not withdrawn by
 this rule.
 

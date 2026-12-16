@@ -51,11 +51,16 @@ ALTER TABLE listing_sources
     -- The source existed before the terms check did: it is crawled while it waits for its first
     -- terms decision.
     ADD COLUMN terms_backfill BOOLEAN NOT NULL DEFAULT FALSE,
+    -- The crawl host the decision was made for: a scope refresh that gives the source another
+    -- host clears the decision, since another site's terms were not read. NULL for a decision
+    -- made while the source had no crawl host, which a human made.
+    ADD COLUMN terms_crawl_host TEXT,
     ADD CONSTRAINT listing_sources_terms_shape_check CHECK (
         (terms_verdict IS NULL AND terms_note IS NULL AND terms_clause IS NULL
             AND cardinality(terms_urls) = 0 AND terms_fingerprint IS NULL
             AND terms_decided_at IS NULL AND terms_decided_by IS NULL
-            AND terms_checked_at IS NULL AND terms_retry_at IS NULL)
+            AND terms_checked_at IS NULL AND terms_retry_at IS NULL
+            AND terms_crawl_host IS NULL)
         OR (terms_verdict IS NOT NULL AND terms_note IS NOT NULL
             AND terms_decided_at IS NOT NULL AND terms_decided_by IS NOT NULL
             AND (terms_clause IS NULL) = (terms_verdict <> 'DISALLOWED')
@@ -94,6 +99,11 @@ CREATE TABLE listing_source_terms_events (
 
 CREATE INDEX idx_listing_source_terms_events_source
     ON listing_source_terms_events (listing_source_id, occurred_at);
+
+-- The decisions the agents' hourly cap counts.
+CREATE INDEX idx_listing_source_terms_events_decided
+    ON listing_source_terms_events (occurred_at)
+    WHERE event_kind = 'DECIDED';
 
 CREATE FUNCTION refuse_listing_source_terms_event_change()
 RETURNS trigger

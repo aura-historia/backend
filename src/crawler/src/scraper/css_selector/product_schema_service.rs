@@ -35,7 +35,7 @@ mod response;
 #[path = "schema_generation/streamed_segments.rs"]
 mod streamed_segments;
 
-pub use markdown::html_to_agent_page_markdown;
+pub use markdown::{html_to_agent_page_markdown, html_to_whole_page_markdown};
 pub use outline::html_to_agent_page_outline;
 pub use projection::html_to_schema_prompt_dsl;
 pub use response::{
