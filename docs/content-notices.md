@@ -190,6 +190,9 @@ decision is still recorded.
   [external email delivery](events/flow.md#external-email-delivery) in the decision's
   transaction, with the notice as origin (`CONTENT_NOTICE` and the notice ID). Its template kind
   is `CONTENT_NOTICE_APPROVED` or `CONTENT_NOTICE_REJECTED`; the subject is the same for both.
+- **Copy:** each decision email goes as a hidden copy (BCC) to the mailbox in the worker's
+  required `CONTENT_NOTICE_DECISION_EMAIL_BCC` setting, so the team keeps what each notifier was
+  told; the notifier does not see it. A notice without an address gets no email and so no copy.
 - **Content:** the receipt's data from Aura Historia's side, with the decision time in UTC in
   place of the receipt time: the reference, the provider name and what the notice covered (the
   listing with its snapshot title, or the whole provider). An approval says the target was
@@ -224,7 +227,8 @@ typed.
 
 Notices are kept until a retention rule exists, which has to define what an erased notice still
 proves. The receipt and decision messages hold the notifier's address too; that retention rule
-must erase them by the notice's origin as well.
+must erase them by the notice's origin as well. The copies of decision emails leave the system
+for the copy mailbox, so its retention is that mailbox's own.
 
 The table also stores two support values for the submission rules: the lowercased email
 address (absent without an address) and a SHA-256 fingerprint of the submission, which the

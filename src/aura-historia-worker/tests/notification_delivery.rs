@@ -522,6 +522,7 @@ async fn provider(
             configuration_set,
             "https://stage.aura-historia.com",
             token_key()?,
+            "notices@aura-historia.test",
         )?,
     ))
 }

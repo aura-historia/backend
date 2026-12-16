@@ -33,6 +33,7 @@ use user_core::newsletter_confirmation::NewsletterConfirmationTokenKey;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EmailDeliveryConfigError {
     InvalidConfigurationSetName,
+    InvalidContentNoticeDecisionBcc,
     InvalidFrontendOrigin,
     InvalidSenderAddress,
     InvalidTemplateDirectory,
@@ -43,6 +44,9 @@ impl std::fmt::Display for EmailDeliveryConfigError {
         f.write_str(match self {
             Self::InvalidConfigurationSetName => {
                 "invalid notification email SES configuration set name"
+            }
+            Self::InvalidContentNoticeDecisionBcc => {
+                "invalid content notice decision email BCC address"
             }
             Self::InvalidFrontendOrigin => "invalid notification email frontend origin",
             Self::InvalidSenderAddress => "invalid notification email sender address",
@@ -63,6 +67,7 @@ pub struct EmailDeliveryConfig {
     configuration_set_name: String,
     frontend_origin: String,
     newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
+    content_notice_decision_bcc: Email,
 }
 
 impl EmailDeliveryConfig {
@@ -77,6 +82,9 @@ impl EmailDeliveryConfig {
     ///
     /// `newsletter_confirmation_token_key` derives the token of each newsletter confirmation
     /// link; it must be the key the API derived the stored digest with.
+    ///
+    /// `content_notice_decision_bcc` gets a hidden copy of every content-notice decision email
+    /// (`docs/content-notices.md`, Decision email); a display name in the setting is ignored.
     pub fn new(
         template_directory: impl Into<PathBuf>,
         from_email_address: impl Into<String>,
@@ -84,6 +92,7 @@ impl EmailDeliveryConfig {
         configuration_set_name: impl Into<String>,
         frontend_origin: &str,
         newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
+        content_notice_decision_bcc: &str,
     ) -> Result<Self, EmailDeliveryConfigError> {
         let template_directory = template_directory.into();
         if !template_directory.is_absolute() {
@@ -102,6 +111,8 @@ impl EmailDeliveryConfig {
             .ok_or(EmailDeliveryConfigError::InvalidFrontendOrigin)?;
         let from_email_address = validated_mailbox_address(&from_email_address.into())
             .ok_or(EmailDeliveryConfigError::InvalidSenderAddress)?;
+        let content_notice_decision_bcc = validated_mailbox_address(content_notice_decision_bcc)
+            .ok_or(EmailDeliveryConfigError::InvalidContentNoticeDecisionBcc)?;
         Ok(Self {
             template_directory,
             from_email_address,
@@ -109,6 +120,7 @@ impl EmailDeliveryConfig {
             configuration_set_name,
             frontend_origin,
             newsletter_confirmation_token_key,
+            content_notice_decision_bcc,
         })
     }
 }
@@ -167,6 +179,7 @@ pub struct SesNotificationChannelSender {
     targets: Arc<dyn EmailDeliveryTargetReader>,
     frontend_origin: String,
     newsletter_confirmation_token_key: NewsletterConfirmationTokenKey,
+    content_notice_decision_bcc: Email,
 }
 
 impl SesNotificationChannelSender {
@@ -193,7 +206,17 @@ impl SesNotificationChannelSender {
             targets,
             frontend_origin: config.frontend_origin,
             newsletter_confirmation_token_key: config.newsletter_confirmation_token_key,
+            content_notice_decision_bcc: config.content_notice_decision_bcc,
         })
+    }
+
+    /// The hidden copy a template's emails get: only content-notice decisions have one.
+    fn bcc_address(&self, template_type: EmailTemplateType) -> Option<&Email> {
+        matches!(
+            template_type,
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected
+        )
+        .then_some(&self.content_notice_decision_bcc)
     }
 
     fn send_email_request(
@@ -211,7 +234,15 @@ impl SesNotificationChannelSender {
             ))
             .reply_to_addresses(&self.reply_to_email_address)
             .configuration_set_name(&self.configuration_set_name)
-            .destination(Destination::builder().to_addresses(destination).build())
+            .destination(
+                Destination::builder()
+                    .to_addresses(destination)
+                    .set_bcc_addresses(
+                        self.bcc_address(template_type)
+                            .map(|address| vec![address.to_string()]),
+                    )
+                    .build(),
+            )
             .content(EmailContent::builder().simple(message).build())
             .email_tags(email_tag)
     }
@@ -396,6 +427,8 @@ mod tests {
     use rstest::rstest;
     use user_core::user_id::UserId;
 
+    const CONTENT_NOTICE_DECISION_BCC: &str = "notices@example.test";
+
     fn email_config(
         configuration_set_name: &str,
     ) -> Result<EmailDeliveryConfig, EmailDeliveryConfigError> {
@@ -407,6 +440,7 @@ mod tests {
             configuration_set_name,
             "https://stage.aura-historia.com",
             crate::test_support::token_key(),
+            CONTENT_NOTICE_DECISION_BCC,
         )
     }
 
@@ -421,6 +455,7 @@ mod tests {
                 "aura-historia-test-email",
                 "https://stage.aura-historia.com",
                 crate::test_support::token_key(),
+                CONTENT_NOTICE_DECISION_BCC,
             )
             .err()
         );
@@ -489,6 +524,7 @@ mod tests {
             "aura-historia-test-email",
             "https://stage.aura-historia.com",
             crate::test_support::token_key(),
+            CONTENT_NOTICE_DECISION_BCC,
         )
         .err()
         .expect("invalid sender address");
@@ -528,6 +564,7 @@ mod tests {
                 "aura-historia-test-email",
                 value,
                 crate::test_support::token_key(),
+                CONTENT_NOTICE_DECISION_BCC,
             ),
             Err(EmailDeliveryConfigError::InvalidFrontendOrigin)
         ));
@@ -703,6 +740,62 @@ mod tests {
                 request["EmailTags"]
             );
         }
+    }
+
+    #[rstest]
+    #[case(EmailTemplateType::ContentNoticeApproved, true)]
+    #[case(EmailTemplateType::ContentNoticeRejected, true)]
+    #[case(EmailTemplateType::ContentNoticeReceipt, false)]
+    #[case(EmailTemplateType::NewsletterConfirmation, false)]
+    #[case(EmailTemplateType::WatchlistUpdatePrice, false)]
+    fn should_send_a_hidden_copy_of_content_notice_decisions_only(
+        #[case] template_type: EmailTemplateType,
+        #[case] copied: bool,
+    ) {
+        let (sender, requests) = capturing_sender("aura-historia-test-email");
+
+        serialize_send(&sender, template_type);
+
+        let requests = requests.lock().unwrap();
+        let destination = &requests[0]["Destination"];
+        assert_eq!(
+            serde_json::json!(["recipient@example.test"]),
+            destination["ToAddresses"]
+        );
+        assert_eq!(
+            copied.then(|| serde_json::json!([CONTENT_NOTICE_DECISION_BCC])),
+            destination.get("BccAddresses").cloned()
+        );
+        assert_eq!(None, destination.get("CcAddresses"), "never a visible copy");
+    }
+
+    #[rstest]
+    #[case("")]
+    #[case("not-an-address")]
+    #[case("jörg@notify.aura-historia.com")]
+    #[case("a@notify.aura-historia.com, b@notify.aura-historia.com")]
+    fn should_reject_an_invalid_content_notice_decision_copy_address_without_exposing_it(
+        #[case] configured: &str,
+    ) {
+        let error = EmailDeliveryConfig::new(
+            "/templates",
+            "from@example.test",
+            "reply@example.test",
+            "aura-historia-test-email",
+            "https://stage.aura-historia.com",
+            crate::test_support::token_key(),
+            configured,
+        )
+        .err()
+        .expect("invalid copy address");
+        assert_eq!(
+            EmailDeliveryConfigError::InvalidContentNoticeDecisionBcc,
+            error
+        );
+        assert_eq!(
+            "invalid content notice decision email BCC address",
+            error.to_string()
+        );
     }
 
     struct NoEmailTarget;
