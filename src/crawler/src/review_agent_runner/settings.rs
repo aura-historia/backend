@@ -71,7 +71,7 @@ const FINAL_ROUND_DEFAULTS: RoleDefaults = RoleDefaults {
 pub const FINAL_ROUND_SETTINGS_NAME: &str = "final_round";
 pub const MAX_FINAL_ROUNDS_PER_DAY_ENV: &str =
     "CRAWLER_REVIEW_AGENT_RUNNER_MAX_FINAL_ROUNDS_PER_DAY";
-/// Final rounds the runner starts within a rolling day,
+/// Final rounds, of reviews and terms checks together, the runner starts within a rolling day,
 /// so a backlog of reviews the agents stopped on cannot spend the login's allowance at once.
 const DEFAULT_MAX_FINAL_ROUNDS_PER_DAY: NonZeroU32 = NonZeroU32::new(30).unwrap();
 /// The name the page classifier's settings carry, `CRAWLER_REVIEW_AGENT_CLASSIFIER_<SETTING>`. The
@@ -171,7 +171,8 @@ pub struct RunnerSettings {
 impl RunnerSettings {
     pub fn role(&self, role: AgentRole) -> &AgentProcessSettings {
         match role {
-            AgentRole::Author => &self.author,
+            // The terms role is the author agent with the terms tools.
+            AgentRole::Author | AgentRole::Terms => &self.author,
             AgentRole::Reviewer => &self.reviewer,
         }
     }
@@ -179,7 +180,7 @@ impl RunnerSettings {
     /// The model of `role` on a URL-pattern review in place of the role's model, if any.
     pub fn url_pattern_model(&self, role: AgentRole) -> Option<&str> {
         match role {
-            AgentRole::Author => self.author_url_pattern_model.as_deref(),
+            AgentRole::Author | AgentRole::Terms => self.author_url_pattern_model.as_deref(),
             AgentRole::Reviewer => self.reviewer_url_pattern_model.as_deref(),
         }
     }
@@ -408,7 +409,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<'_, F> {
     /// [`REVIEWER_URL_PATTERN_MODEL_ENV`], `None` when the role's setting names none.
     fn url_pattern_model(&self, role: AgentRole) -> Result<Option<String>, RunnerSettingsError> {
         self.model(match role {
-            AgentRole::Author => AUTHOR_URL_PATTERN_MODEL_ENV,
+            AgentRole::Author | AgentRole::Terms => AUTHOR_URL_PATTERN_MODEL_ENV,
             AgentRole::Reviewer => REVIEWER_URL_PATTERN_MODEL_ENV,
         })
     }

@@ -51,7 +51,7 @@ const MAX_INFORMATION_PAGES: usize = 3;
 /// contact print), `privacy` (a privacy screen), `livraison` (a delivery van) or `legales`, name
 /// one only within a whole segment [`INFORMATION_PAGES`] lists, such as `livraison` or
 /// `mentions-legales`.
-const INFORMATION_WORDS: [&str; 20] = [
+pub(crate) const INFORMATION_WORDS: [&str; 20] = [
     "agb",
     "cgu",
     "cgv",
@@ -75,7 +75,7 @@ const INFORMATION_WORDS: [&str; 20] = [
 ];
 
 /// Last path segments that name a page about the shop as a whole, words joined by `-`.
-const INFORMATION_PAGES: [&str; 41] = [
+pub(crate) const INFORMATION_PAGES: [&str; 41] = [
     "a-propos",
     "about",
     "about-us",

@@ -7,6 +7,7 @@
 
 use super::repair_rounds::{human_required, rounds_under_lock};
 use super::review_log::{ReviewLogEntry, log_committed_source};
+use super::source_terms::clear_stored_terms;
 use super::verdicts::lock_live_url_pattern;
 use super::{CrawlerReviewRepository, ReviewRepositoryError, listing_source_id_from_uuid};
 use crate::CrawlerReviewId;
@@ -17,7 +18,7 @@ use crate::review::model::{
 };
 use crate::review::model::{
     AppliedSourceLabel, ParkSchedule, ReviewActor, SourceLabel, SourceLabelEventKind,
-    SourceLabelNote, SourceLabelRequest,
+    SourceLabelNote, SourceLabelRequest, TermsEventKind,
 };
 use listing_source_core::ListingSourceId;
 use serde::Deserialize;
@@ -61,6 +62,9 @@ impl CrawlerReviewRepository {
     ) -> Result<AppliedSourceLabel, ReviewRepositoryError> {
         if actor.is_agent() && request.note().is_none() {
             return Err(ReviewRepositoryError::AgentSourceLabelNeedsNote);
+        }
+        if actor.is_agent() && request.label() == SourceLabel::TermsDisallowed {
+            return Err(ReviewRepositoryError::TermsCheckOnlyLabel);
         }
         let mut transaction = self.pool.begin().await?;
         let (listing_source_id, artifact_type) = lock_review_for_label(
@@ -123,7 +127,9 @@ impl CrawlerReviewRepository {
     /// Removes the label and the crawl failure state the labelled shop left, so the source starts
     /// a new failure streak and is due at once when the next scope refresh enables it again. It
     /// does not enable crawling itself, and keeps `last_crawled`, the frontier, URLs and schemas.
-    /// Clearing a source without a label changes nothing and succeeds.
+    /// Clearing `TERMS_DISALLOWED` also clears the terms decision behind it, so the terms are
+    /// decided again before the source is crawled; a human who has the shop's consent records
+    /// `PARTNER_CONSENT` instead. Clearing a source without a label changes nothing and succeeds.
     pub async fn clear_source_label(
         &self,
         listing_source_id: &ListingSourceId,
@@ -131,7 +137,27 @@ impl CrawlerReviewRepository {
     ) -> Result<(), ReviewRepositoryError> {
         let mut transaction = self.pool.begin().await?;
         let cleared = clear_label(&mut transaction, listing_source_id, actor).await?;
+        let terms_cleared = cleared == Some(SourceLabel::TermsDisallowed);
+        if terms_cleared {
+            clear_stored_terms(
+                &mut transaction,
+                listing_source_id,
+                actor,
+                TermsEventKind::Cleared,
+            )
+            .await?;
+            self.withhold_crawl(&mut transaction, listing_source_id)
+                .await?;
+        }
         transaction.commit().await?;
+        if terms_cleared {
+            log_committed_source(
+                &self.pool,
+                listing_source_id,
+                ReviewLogEntry::terms_cleared(actor, TermsEventKind::Cleared),
+            )
+            .await;
+        }
         if cleared.is_some() {
             log_committed_source(
                 &self.pool,

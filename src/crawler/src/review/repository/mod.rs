@@ -61,6 +61,7 @@ mod schema_payload;
 mod sitemap_sections;
 mod source_label;
 mod source_park;
+mod source_terms;
 mod url_pattern_narrowing;
 mod url_pattern_proposal;
 mod url_pattern_sample;
@@ -85,6 +86,8 @@ pub use schema_audit::{
 pub(crate) use schema_audit::{audit_findings_of, audit_request_note_of};
 pub use schema_payload::ProductSchemaCandidateFailure;
 pub use source_park::MAX_PARK_RETRIES_PER_CALL;
+pub use source_terms::MAX_TERMS_RECHECKS_PER_CALL;
+pub(crate) use source_terms::{TERMS_RETRY_DUE, agent_final_round_due};
 pub use url_pattern_narrowing::{
     MAX_EXCLUSION_CHARS, ProposedUrlPatternNarrowing, URL_PATTERN_NARROWING_REASON,
     UrlPatternExclusionProposal,
@@ -199,6 +202,20 @@ pub enum ReviewRepositoryError {
     InvalidSourceLabel(#[from] crate::review::model::SourceLabelError),
     #[error("a human labelled ListingSource {0}; only a human replaces it")]
     HumanLabelStands(ListingSourceId),
+    #[error(
+        "ListingSource {0} has a terms decision the agents do not decide again yet; only a human decides it again or clears it"
+    )]
+    TermsAlreadyDecided(ListingSourceId),
+    #[error(
+        "ListingSource {0} is not admitted to crawling by the scope, or has no crawl root, so there are no terms to decide"
+    )]
+    SourceNotInCrawlScope(ListingSourceId),
+    #[error(
+        "a review agent does not label TERMS_DISALLOWED on a review: only the terms check sets it, with the clause it read"
+    )]
+    TermsCheckOnlyLabel,
+    #[error("only a human records the verdict {0}")]
+    TermsVerdictHumanOnly(&'static str),
     #[error(
         "a record that no sold or unavailable page was found names between {MIN_CHECKED_URLS} and {MAX_CHECKED_URLS} distinct pages of the ListingSource that were checked"
     )]

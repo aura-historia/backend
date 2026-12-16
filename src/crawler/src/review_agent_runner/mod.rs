@@ -31,6 +31,7 @@ mod reports;
 mod settings;
 mod state;
 mod stop;
+mod terms;
 mod usage_pacing;
 
 pub use child::{RunnerChild, runner_env, runner_executable_next_to};
@@ -184,6 +185,13 @@ pub async fn run(settings: &RunnerSettings, stop: &RunnerStop) -> Result<RunOutc
             "Cannot prune the classification ledger; the next run tries again"
         );
     }
+    if let Err(error) = terms::prune(&settings.state_dir, started - LEDGER_RETENTION) {
+        warn!(
+            error = %error,
+            cause = ?std::error::Error::source(&error),
+            "Cannot prune the terms ledger; the next run tries again"
+        );
+    }
 
     // A fresh manual_schema_required review holds its source's failing pages, and its author
     // waits for the page classifier, so the classifier comes first; a failed classification pass
@@ -200,7 +208,12 @@ pub async fn run(settings: &RunnerSettings, stop: &RunnerStop) -> Result<RunOutc
             "Cannot retry the expired parks; the next run tries again"
         );
     }
-    let final_rounds_left = final_rounds_left(settings, started);
+    let mut final_rounds_left = final_rounds_left(settings, started);
+
+    // A source is not crawled before its terms admit it (`docs/crawler/README.md#terms-check`),
+    // so the terms pass comes before the reviews; it shares the day's final rounds with them.
+    check_source_terms(settings, &console, stop, &mut state, &mut final_rounds_left).await;
+    save_state(&settings.state_dir, &state)?;
 
     let (pass, mut state, ledger) = work_pending_reviews(
         settings,
@@ -284,10 +297,47 @@ async fn classify_due_reviews(
     }
 }
 
+/// Runs the terms pass and logs how it went; a pass that fails is logged, and its sources wait
+/// for the next run, uncrawled.
+async fn check_source_terms(
+    settings: &RunnerSettings,
+    console: &ConsoleClient,
+    stop: &RunnerStop,
+    state: &mut RunnerState,
+    final_rounds_left: &mut usize,
+) {
+    match terms::check_waiting_sources(settings, console, stop, state, final_rounds_left).await {
+        Ok(summary)
+            if summary.processes > 0 || summary.rechecked > 0 || summary.robots_disallowed > 0 =>
+        {
+            info!(
+                event = "crawler.review_agent.terms_pass_completed",
+                waiting = summary.waiting,
+                rechecked = summary.rechecked,
+                robots_disallowed = summary.robots_disallowed,
+                processes = summary.processes,
+                decided = summary.decided,
+                decision_capped = summary.decision_capped,
+                final_rounds = summary.final_rounds,
+                final_rounds_held_back = summary.final_rounds_held_back,
+                stopped = summary.stopped,
+                "Terms pass finished"
+            );
+        }
+        Ok(_) => {}
+        Err(error) => warn!(
+            error = %error,
+            cause = ?std::error::Error::source(&error),
+            "Terms pass failed; its sources wait for the next run"
+        ),
+    }
+}
+
 /// The ledgers of the passes besides the review pass, whose costs the rolling sums add and whose
 /// sections the digest writes.
 struct SideLedgers {
     classifications: Vec<page_classification::ClassificationRecord>,
+    terms: Vec<terms::TermsEntry>,
 }
 
 impl SideLedgers {
@@ -295,12 +345,14 @@ impl SideLedgers {
     fn read(state_dir: &std::path::Path, now: OffsetDateTime) -> Self {
         Self {
             classifications: page_classification::records_since(state_dir, now - LEDGER_RETENTION),
+            terms: terms::entries_since(state_dir, now - LEDGER_RETENTION),
         }
     }
 
     /// The cost of their processes that finished within `window` before `now`.
     fn cost_within(&self, window: time::Duration, now: OffsetDateTime) -> f64 {
         page_classification::cost_within(&self.classifications, window, now)
+            + terms::cost_within(&self.terms, window, now)
     }
 }
 
@@ -446,6 +498,14 @@ async fn write_digest(
             .classifications
             .iter()
             .filter(|record| record.finished >= from)
+            .cloned()
+            .collect::<Vec<_>>(),
+    ))
+    .with_terms(terms::digest_section(
+        &side_ledgers
+            .terms
+            .iter()
+            .filter(|entry| entry.at() >= from)
             .cloned()
             .collect::<Vec<_>>(),
     ));

@@ -9,7 +9,7 @@ use crate::review::model::{
     AgeDistribution, ApproachQuality, BlockerCount, CRAWL_RUN_HOURS, Coverage, CrawlFreshness,
     FailureKindCount, FailureKinds, Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES,
     PageFreshness, PhaseCounts, STALE_AFTER_DAYS, SortDirection, SourceBlocker, SourceFunnel,
-    SourcePhase, SourceSort, Throughput,
+    SourcePhase, SourceSort, TermsGate, Throughput,
 };
 use crate::review::repository::listing_source_id_from_uuid;
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -63,12 +63,15 @@ impl ListingSourceOverviewReader {
     /// Reachable phase and the pages of the live ones are, the longest idle stale ones and the recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
         let url_totals = self.url_totals().await?;
-        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql(url_totals)))
-            .bind(OverviewScope::AllSources.listing_source_id())
-            .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
-            .bind(MASS_REMOVAL_HELD_ERROR_KIND)
-            .fetch_one(self.pool())
-            .await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql(
+            url_totals,
+            self.terms_gate(),
+        )))
+        .bind(OverviewScope::AllSources.listing_source_id())
+        .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
+        .bind(MASS_REMOVAL_HELD_ERROR_KIND)
+        .fetch_one(self.pool())
+        .await?;
         let crawl_sources: i64 = row.try_get("crawl_sources")?;
         let never_complete: i64 = row.try_get("never_complete")?;
         let complete_before: i64 = row.try_get("complete_before")?;
@@ -247,7 +250,7 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 /// without a blocker; a source reached the Extractable phase when it is blocked there or later,
 /// or is live. The crawl freshness counts the crawl-enabled sources that reached it, whose pages
 /// the spider receives.
-fn source_metrics_sql(url_totals: UrlTotals) -> String {
+fn source_metrics_sql(url_totals: UrlTotals, terms_gate: TermsGate) -> String {
     format!(
         "{ctes}
          ), ranked AS MATERIALIZED ({ranked})
@@ -320,7 +323,7 @@ fn source_metrics_sql(url_totals: UrlTotals) -> String {
         crawl_ages = age_aggregates("last_crawl_run_at", "crawl_age"),
         longest_idle = longest_idle_aggregates(),
         crawl_runs = crawl_run_aggregates(),
-        ctes = OverviewScope::AllSources.ctes(url_totals),
+        ctes = OverviewScope::AllSources.ctes(url_totals, terms_gate),
         ranked = ranked_select(),
         blockers = blocker_aggregates(),
         reached_extractable = "(blocker IS NULL OR phase IN ('extractable', 'live'))",
@@ -445,7 +448,7 @@ mod tests {
 
     #[test]
     fn should_evaluate_each_ranked_row_once_for_every_aggregate() {
-        let sql = source_metrics_sql(UrlTotals::Aggregated);
+        let sql = source_metrics_sql(UrlTotals::Aggregated, TermsGate::Off);
 
         assert!(sql.contains("), ranked AS MATERIALIZED ("), "{sql}");
         assert_eq!(sql.matches("FROM ranked").count(), 1);

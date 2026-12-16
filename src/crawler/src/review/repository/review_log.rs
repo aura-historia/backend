@@ -6,7 +6,9 @@
 
 use super::review_events::ReviewMutation;
 use crate::CrawlerReviewId;
-use crate::review::model::{ReviewActor, SourceLabel};
+use crate::review::model::{
+    ReviewActor, SourceLabel, TermsEventKind, TermsRecheckOutcome, TermsVerdict,
+};
 use listing_source_core::ListingSourceId;
 use sqlx::Row;
 use time::OffsetDateTime;
@@ -27,6 +29,9 @@ pub(super) const CRAWL_RESUMED_EVENT: &str = "crawler.source.crawl_resumed";
 pub(super) const SOURCE_LABELLED_EVENT: &str = "crawler.source.labelled";
 pub(super) const SOURCE_LABEL_CLEARED_EVENT: &str = "crawler.source.label_cleared";
 pub(super) const SOURCE_PARK_RETRIED_EVENT: &str = "crawler.source.park_retried";
+pub(super) const SOURCE_TERMS_DECIDED_EVENT: &str = "crawler.source.terms_decided";
+pub(super) const SOURCE_TERMS_CLEARED_EVENT: &str = "crawler.source.terms_cleared";
+pub(super) const SOURCE_TERMS_RECHECKED_EVENT: &str = "crawler.source.terms_rechecked";
 
 /// What one review state change logs besides the source: which event, who acted, and the one
 /// detail that names the change.
@@ -68,6 +73,8 @@ pub(super) struct ReviewLogEntry {
     /// when the agents try it again.
     park_count: Option<u32>,
     retry_at: Option<String>,
+    /// What a terms decision of a ListingSource decided; its note and clause are never logged.
+    terms_verdict: Option<&'static str>,
 }
 
 impl ReviewLogEntry {
@@ -93,6 +100,7 @@ impl ReviewLogEntry {
             has_note: None,
             park_count: None,
             retry_at: None,
+            terms_verdict: None,
         }
     }
 
@@ -182,6 +190,57 @@ impl ReviewLogEntry {
             self.park_count = Some(park.parks);
             self.retry_at = park.retry_at.format(&Rfc3339).ok();
         }
+        self
+    }
+
+    /// `actor` decided the source's terms.
+    pub(super) fn terms_decided(actor: ReviewActor, verdict: TermsVerdict) -> Self {
+        Self {
+            terms_verdict: Some(verdict.as_str()),
+            has_note: Some(true),
+            ..Self::new(
+                SOURCE_TERMS_DECIDED_EVENT,
+                "ListingSource terms decided",
+                Some(actor),
+            )
+        }
+    }
+
+    /// The source's terms decision was cleared: by `actor`, or by the crawler when a recheck found
+    /// the terms changed.
+    pub(super) fn terms_cleared(actor: ReviewActor, kind: TermsEventKind) -> Self {
+        Self {
+            change: Some(match kind {
+                TermsEventKind::TermsChanged => "terms_changed",
+                TermsEventKind::Cleared | TermsEventKind::Decided => "cleared",
+            }),
+            ..Self::new(
+                SOURCE_TERMS_CLEARED_EVENT,
+                "ListingSource terms decision cleared; the source waits for a new one",
+                Some(actor),
+            )
+        }
+    }
+
+    /// A recheck read the source's `ALLOWED` terms again.
+    pub(super) fn terms_rechecked(outcome: TermsRecheckOutcome) -> Self {
+        Self {
+            change: Some(match outcome {
+                TermsRecheckOutcome::Unchanged => "unchanged",
+                TermsRecheckOutcome::Changed => "terms_changed",
+                TermsRecheckOutcome::Unreadable => "unreadable",
+            }),
+            ..Self::new(
+                SOURCE_TERMS_RECHECKED_EVENT,
+                "ListingSource terms rechecked",
+                Some(ReviewActor::System),
+            )
+        }
+    }
+
+    /// When the agents decide the source's terms again.
+    pub(super) fn with_retry_at(mut self, retry_at: Option<OffsetDateTime>) -> Self {
+        self.retry_at = retry_at.and_then(|retry_at| retry_at.format(&Rfc3339).ok());
         self
     }
 
@@ -558,6 +617,7 @@ impl PreparedReviewLog {
                     has_note = entry.has_note,
                     park_count = entry.park_count,
                     retry_at = entry.retry_at,
+                    terms_verdict = entry.terms_verdict,
                     incomplete_coverage = entry.incomplete_coverage,
                     "{}",
                     entry.message

@@ -121,11 +121,13 @@ fn is_mutation_method(method: &str) -> bool {
     matches!(method, "POST" | "PUT" | "PATCH" | "DELETE")
 }
 
-/// The review routes the agent tokens may mutate: reviews and their pages and the retry of the
-/// sources they parked, not ListingSource routes or sessions.
+/// The review routes the agent tokens may mutate: reviews and their pages, the terms check of a
+/// queued ListingSource and the retry of the sources they parked, not ListingSource routes or
+/// sessions.
 fn is_review_route(path: &str) -> bool {
     path.starts_with("/api/reviews/")
         || path.starts_with("/api/review-pages/")
+        || path.starts_with("/api/source-terms/")
         || path == crate::review::server::RETRY_PARKED
 }
 
@@ -303,6 +305,16 @@ mod tests {
         "POST /api/parked-sources/retry",
         Some(AUTHOR_TOKEN),
         Some(ReviewActor::AgentAuthor)
+    )]
+    #[case::author_token_decides_the_terms_of_a_queued_source(
+        "POST /api/source-terms/ls_1",
+        Some(AUTHOR_TOKEN),
+        Some(ReviewActor::AgentAuthor)
+    )]
+    #[case::author_token_overrides_no_terms_decision(
+        "PUT /api/listing-sources/ls_1/terms",
+        Some(AUTHOR_TOKEN),
+        None
     )]
     #[case::author_token_mutates_no_other_parked_source_route(
         "POST /api/parked-sources/retry/now",

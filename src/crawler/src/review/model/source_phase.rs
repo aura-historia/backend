@@ -71,6 +71,8 @@ pub enum SourceBlocker {
     RefusesCrawler,
     LoginRequired,
     RobotsDisallowed,
+    /// The shop's terms refuse the crawler.
+    TermsDisallowed,
     /// The shop does not connect, or its host does not resolve.
     NotConnecting,
     TlsError,
@@ -82,6 +84,9 @@ pub enum SourceBlocker {
     NoPages,
     /// The scope admits it without a crawl root, or its crawl root cannot be crawled.
     NoCrawlRoot,
+    /// Unlabelled and admitted by the scope, but its terms are not decided, or were decided
+    /// `UNDECIDED`, so the terms check holds its crawling.
+    TermsPending,
     /// Unlabelled and not admitted by the scope.
     CrawlingOff,
     /// Unlabelled and admitted by the scope: the next scope refresh switches its crawling on.
@@ -123,18 +128,20 @@ pub enum SourceBlocker {
 impl SourceBlocker {
     /// Every blocker by priority: by phase, and within a phase from "nothing works" to "partly
     /// works".
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 34] = [
         Self::ShopClosed,
         Self::BotProtection,
         Self::RefusesCrawler,
         Self::LoginRequired,
         Self::RobotsDisallowed,
+        Self::TermsDisallowed,
         Self::NotConnecting,
         Self::TlsError,
         Self::RedirectsAway,
         Self::CrawlServerError,
         Self::NoPages,
         Self::NoCrawlRoot,
+        Self::TermsPending,
         Self::CrawlingOff,
         Self::StartsNextRefresh,
         Self::UrlPatternNotApplicable,
@@ -165,12 +172,14 @@ impl SourceBlocker {
             | Self::RefusesCrawler
             | Self::LoginRequired
             | Self::RobotsDisallowed
+            | Self::TermsDisallowed
             | Self::NotConnecting
             | Self::TlsError
             | Self::RedirectsAway
             | Self::CrawlServerError
             | Self::NoPages
             | Self::NoCrawlRoot
+            | Self::TermsPending
             | Self::CrawlingOff
             | Self::StartsNextRefresh => SourcePhase::Reachable,
             Self::UrlPatternNotApplicable
@@ -203,12 +212,14 @@ impl SourceBlocker {
             Self::RefusesCrawler => "refuses_crawler",
             Self::LoginRequired => "login_required",
             Self::RobotsDisallowed => "robots_disallowed",
+            Self::TermsDisallowed => "terms_disallowed",
             Self::NotConnecting => "not_connecting",
             Self::TlsError => "tls_error",
             Self::RedirectsAway => "redirects_away",
             Self::CrawlServerError => "crawl_server_error",
             Self::NoPages => "no_pages",
             Self::NoCrawlRoot => "no_crawl_root",
+            Self::TermsPending => "terms_pending",
             Self::CrawlingOff => "crawling_off",
             Self::StartsNextRefresh => "starts_next_refresh",
             Self::UrlPatternNotApplicable => "url_pattern_not_applicable",
@@ -261,6 +272,7 @@ pub const fn label_blocker(label: SourceLabel) -> SourceBlocker {
         SourceLabel::BotProtection => SourceBlocker::BotProtection,
         SourceLabel::LoginRequired => SourceBlocker::LoginRequired,
         SourceLabel::RobotsDisallowed => SourceBlocker::RobotsDisallowed,
+        SourceLabel::TermsDisallowed => SourceBlocker::TermsDisallowed,
         SourceLabel::UrlPatternApproachNotApplicable => SourceBlocker::UrlPatternNotApplicable,
         SourceLabel::JavascriptRendered => SourceBlocker::JavascriptRendered,
         SourceLabel::ProductSchemaApproachNotApplicable => {
@@ -364,7 +376,8 @@ mod tests {
                 SourceLabel::ShopClosed
                 | SourceLabel::BotProtection
                 | SourceLabel::LoginRequired
-                | SourceLabel::RobotsDisallowed => Reachable,
+                | SourceLabel::RobotsDisallowed
+                | SourceLabel::TermsDisallowed => Reachable,
                 _ => Extractable,
             };
             (label, phase)

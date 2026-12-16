@@ -1,0 +1,2 @@
+
+This is the agents' final try on this source, run on a stronger model: the earlier terms checks decided UNDECIDED, and no human decides it instead. Read the shop's pages again, more of them if you need to, and decide ALLOWED, NO_TERMS or DISALLOWED whenever the evidence allows it. Decide UNDECIDED only when the terms really cannot be read now, such as a shop that does not answer or a challenge on every page: the source then stays uncrawled and the agents try it again in some weeks.

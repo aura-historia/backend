@@ -5,7 +5,7 @@
 use crawler::CrawlRoot;
 use crawler::service::listing_source_registration::{
     ListingSourceRegistrationRepository, ListingSourceRegistrationRepositoryImpl,
-    ScopedListingSource,
+    ScopedListingSource, TermsGate,
 };
 use crawler::spider::classification::url_metadata::UrlClass;
 use crawler::spider::classification::url_metadata_repository::{
@@ -22,7 +22,7 @@ const RELEASE_CONFLICTS: &str =
 
 async fn insert_listing_source(pool: &PgPool) -> ListingSourceId {
     let listing_source_id = ListingSourceId::new();
-    ListingSourceRegistrationRepositoryImpl::new(pool.clone())
+    ListingSourceRegistrationRepositoryImpl::new(pool.clone(), TermsGate::Off)
         .apply_snapshot(&[ScopedListingSource {
             listing_source_id,
             listing_source_name: ListingSourceName::try_from("Identity shop").unwrap(),

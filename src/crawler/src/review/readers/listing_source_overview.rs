@@ -8,7 +8,7 @@ use super::source_url_totals::UrlTotals;
 use crate::review::model::{
     AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow, ListingSourceOverview,
     ReviewActor, SearchTerm, SortDirection, SourceActivity, SourceBlocker, SourceLabel,
-    SourcePhaseFilter, SourceSort, SourceStatus, UrlErrorKindCount,
+    SourcePhaseFilter, SourceSort, SourceStatus, TermsGate, TermsVerdict, UrlErrorKindCount,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, listing_source_id_from_uuid};
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -121,6 +121,8 @@ const OVERVIEW_CTES_HEAD: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
         s.source_labelled_by,
         s.source_label_retry_at,
         s.in_crawl_scope,
+        -- Whether the terms check holds the source's crawling ([`terms_withhold`]).
+        {terms_withhold} AS terms_withhold,
         s.created AS source_created,
         s.updated,
         s.crawl_root_url,
@@ -237,19 +239,40 @@ impl OverviewScope {
     /// both scopes once shared it, the filter could not reach the aggregates under the generic
     /// plan Postgres caches for a prepared statement, and a source's page aggregated every URL
     /// (#3378).
-    pub(super) fn ctes(self, url_totals: UrlTotals) -> String {
+    /// `terms_gate` is the gate the scope refresh applies, so a source shows as held by its terms
+    /// only where its terms hold its crawling.
+    pub(super) fn ctes(self, url_totals: UrlTotals, terms_gate: TermsGate) -> String {
         let (filter, url_totals) = match self {
             Self::AllSources => ("$1::uuid IS NULL", url_totals),
             Self::OneSource(_) => ("s.listing_source_id = $1", UrlTotals::Aggregated),
         };
         format!(
-            "{OVERVIEW_CTES_HEAD}    LEFT JOIN {url_totals} u
+            "{head}    LEFT JOIN {url_totals} u
         ON u.listing_source_id = s.listing_source_id
 {OVERVIEW_CTES_TAIL}    WHERE {filter}
 ",
+            head = OVERVIEW_CTES_HEAD.replace("{terms_withhold}", &terms_withhold(terms_gate)),
             url_totals = url_totals.relation("$3"),
         )
     }
+}
+
+/// Whether the terms check holds the crawling of the ListingSource `s` under `terms_gate`: under
+/// the gate, no terms decision outside the backfill, or one that admits no crawl
+/// ([`TermsVerdict::admits_crawl`]); without it, never.
+fn terms_withhold(terms_gate: TermsGate) -> String {
+    if !terms_gate.is_required() {
+        return "FALSE".to_owned();
+    }
+    let withholding = TermsVerdict::ALL
+        .into_iter()
+        .filter(|verdict| !verdict.admits_crawl())
+        .map(|verdict| format!("'{}'", verdict.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ");
+    format!(
+        "((s.terms_verdict IS NULL AND NOT s.terms_backfill) OR s.terms_verdict IN ({withholding}))"
+    )
 }
 
 /// Reads the ListingSource overview of the console.
@@ -258,16 +281,28 @@ pub struct ListingSourceOverviewReader {
     pool: PgPool,
     work_locks: Arc<LocalLockManager>,
     url_totals: UrlTotals,
+    terms_gate: TermsGate,
 }
 
 impl ListingSourceOverviewReader {
-    /// A reader that reports no running work, as a console without a crawler in its process has.
+    /// A reader that reports no running work, as a console without a crawler in its process has,
+    /// and no source held by its terms, as outside `agent` mode.
     pub fn new(pool: PgPool) -> Self {
         Self {
             pool,
             work_locks: Arc::new(LocalLockManager::new()),
             url_totals: UrlTotals::Aggregated,
+            terms_gate: TermsGate::Off,
         }
+    }
+
+    /// This reader showing the sources `terms_gate`, the scope refresh's terms gate, holds.
+    pub fn with_terms_gate(self, terms_gate: TermsGate) -> Self {
+        Self { terms_gate, ..self }
+    }
+
+    pub(super) fn terms_gate(&self) -> TermsGate {
+        self.terms_gate
     }
 
     /// This reader taking the URL totals of all ListingSources, for the list and the first page,
@@ -409,6 +444,7 @@ impl ListingSourceOverviewReader {
         let rows = sqlx::query(sqlx::AssertSqlSafe(overview_page_sql(
             scope,
             url_totals,
+            self.terms_gate,
             query.sort,
             query.direction,
         )))
@@ -559,11 +595,12 @@ pub(super) fn ranked_select() -> &'static str {
 /// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null. Every
 /// row carries the total; an empty window is one row with the total and no ListingSource.
 ///
-/// The SQL is assembled from static fragments only, chosen by `scope`, `url_totals`, `sort` and
-/// `direction`, never from request text.
+/// The SQL is assembled from static fragments only, chosen by `scope`, `url_totals`,
+/// `terms_gate`, `sort` and `direction`, never from request text.
 fn overview_page_sql(
     scope: OverviewScope,
     url_totals: UrlTotals,
+    terms_gate: TermsGate,
     sort: SourceSort,
     direction: SortDirection,
 ) -> String {
@@ -614,7 +651,7 @@ fn overview_page_sql(
          FROM (SELECT COUNT(*) AS total FROM matching) t
          LEFT JOIN (SELECT * FROM ordered WHERE position > $9 AND position <= $9 + $10) p ON TRUE
          ORDER BY p.position",
-        ctes = scope.ctes(url_totals),
+        ctes = scope.ctes(url_totals, terms_gate),
         ranked = ranked_select(),
         order = order_by(sort, direction),
     )
@@ -795,6 +832,23 @@ mod tests {
     use crate::spider::candidate_service::FAILED_CRAWL_OUTCOME;
 
     #[test]
+    fn should_hold_crawling_on_exactly_the_terms_verdicts_that_admit_none() {
+        let ctes = OverviewScope::AllSources.ctes(UrlTotals::Aggregated, TermsGate::Required);
+        let withheld = ctes
+            .split("OR s.terms_verdict IN (")
+            .nth(1)
+            .and_then(|rest| rest.split(')').next())
+            .unwrap_or_default();
+        for verdict in TermsVerdict::ALL {
+            assert_eq!(
+                !verdict.admits_crawl(),
+                withheld.contains(&format!("'{}'", verdict.as_str())),
+                "{verdict:?}"
+            );
+        }
+    }
+
+    #[test]
     fn should_count_a_time_truncated_or_page_bounded_run_as_truncated() {
         use crate::spider::discovery::website_spider::CrawlCompletion;
         for completion in [
@@ -803,7 +857,7 @@ mod tests {
         ] {
             assert!(
                 OverviewScope::AllSources
-                    .ctes(UrlTotals::Aggregated)
+                    .ctes(UrlTotals::Aggregated, TermsGate::Off)
                     .contains(&format!("'{completion}'")),
                 "{completion} is named as a truncated outcome"
             );
@@ -814,7 +868,7 @@ mod tests {
     fn should_select_failed_crawls_by_the_persisted_failed_outcome() {
         assert!(
             OverviewScope::AllSources
-                .ctes(UrlTotals::Aggregated)
+                .ctes(UrlTotals::Aggregated, TermsGate::Off)
                 .contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
             "the overview SQL names the failed outcome as a literal"
         );
@@ -844,7 +898,8 @@ mod tests {
 
     #[test]
     fn should_restrict_one_source_by_equality_alone() {
-        let ctes = OverviewScope::OneSource(ListingSourceId::new()).ctes(UrlTotals::Aggregated);
+        let ctes = OverviewScope::OneSource(ListingSourceId::new())
+            .ctes(UrlTotals::Aggregated, TermsGate::Off);
 
         assert!(ctes.ends_with("WHERE s.listing_source_id = $1\n"), "{ctes}");
         assert!(!ctes.contains("IS NULL OR s.listing_source_id"));
@@ -856,8 +911,8 @@ mod tests {
             max_age: Duration::from_secs(60),
         };
 
-        let one = OverviewScope::OneSource(ListingSourceId::new()).ctes(stored);
-        let all = OverviewScope::AllSources.ctes(stored);
+        let one = OverviewScope::OneSource(ListingSourceId::new()).ctes(stored, TermsGate::Off);
+        let all = OverviewScope::AllSources.ctes(stored, TermsGate::Off);
 
         assert!(!one.contains("JOIN listing_source_url_totals u"), "{one}");
         assert!(all.contains("JOIN listing_source_url_totals u"), "{all}");

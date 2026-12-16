@@ -33,6 +33,7 @@ pub mod source_label;
 pub mod source_park;
 pub mod source_phase;
 pub mod source_product_url;
+pub mod source_terms;
 pub mod status;
 pub mod url_pattern_candidate;
 
@@ -97,8 +98,8 @@ pub use sitemap_section::{SITEMAP_SECTIONS_KEY, SitemapSection, sitemap_sections
 pub use sort_direction::SortDirection;
 pub use source_event::{SourceEvent, SourceEventKind};
 pub use source_label::{
-    AppliedSourceLabel, MAX_SOURCE_LABEL_NOTE_CHARS, SourceLabel, SourceLabelError,
-    SourceLabelEvent, SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
+    AppliedSourceLabel, MAX_SOURCE_LABEL_NOTE_CHARS, MIN_QUOTED_CLAUSE_CHARS, SourceLabel,
+    SourceLabelError, SourceLabelEvent, SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
 };
 pub use source_park::{MAX_PARK_INTERVAL_DAYS, ParkSchedule, RetriedParkedSource};
 pub use source_phase::{
@@ -106,5 +107,12 @@ pub use source_phase::{
     scrape_failure_blocker,
 };
 pub use source_product_url::SourceProductUrl;
+pub use source_terms::{
+    AGENT_UNDECIDED_BEFORE_FINAL_ROUND, AppliedTerms, MAX_TERMS_PAGES, SourceAwaitingTerms,
+    TERMS_RECHECK_INTERVAL_DAYS, TermsClause, TermsDecision, TermsDecisionError,
+    TermsDueForRecheck, TermsEvent, TermsEventKind, TermsGate, TermsLabelEffect, TermsOutcome,
+    TermsRecheck, TermsRecheckOutcome, TermsVerdict, normalized_terms_text, page_quotes_clause,
+    terms_fingerprint,
+};
 pub use status::*;
 pub use url_pattern_candidate::{UrlPatternDecision, UrlPatternReviewCandidate};

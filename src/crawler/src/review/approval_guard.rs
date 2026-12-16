@@ -43,6 +43,7 @@ mod listing_row_checks;
 mod product_page_selector_checks;
 
 pub use listing_row_checks::SurveyedRows;
+pub(crate) use product_page_selector_checks::{INFORMATION_PAGES, INFORMATION_WORDS};
 pub use product_page_selector_checks::{SelectorMatch, selector_reading_from_persisted};
 
 /// One check a guarded agent approval failed, as the refusal names it.

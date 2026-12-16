@@ -686,7 +686,8 @@ const SOURCE_PHASE_QUESTIONS = {reachable: 'Do we get its pages?',
     extractable: 'Do we find and read its product pages?', live: 'Are fresh listings coming in?'};
 const SOURCE_BLOCKER_NAMES = {
     shop_closed: 'Shop closed', bot_protection: 'Bot protection', refuses_crawler: 'Shop refuses the crawler', login_required: 'Login required',
-    robots_disallowed: 'robots.txt refuses the crawler', not_connecting: 'Shop does not connect', tls_error: 'TLS or certificate error',
+    robots_disallowed: 'robots.txt refuses the crawler', terms_disallowed: 'Terms forbid the crawler',
+    terms_pending: 'Terms not checked yet', not_connecting: 'Shop does not connect', tls_error: 'TLS or certificate error',
     redirects_away: 'Shop redirects away', crawl_server_error: 'Server fails the crawl', no_pages: 'Crawl gets no pages',
     no_crawl_root: 'No crawl root', crawling_off: 'Crawling switched off', starts_next_refresh: 'Starts next refresh',
     url_pattern_not_applicable: 'No URL pattern possible', javascript_rendered: 'JavaScript-rendered pages',
@@ -703,6 +704,8 @@ const SOURCE_BLOCKER_TITLES = {
     refuses_crawler: 'Its crawl is denied access, or its scrapes meet a burst of rejecting statuses or dropped connections, while no page scrapes',
     login_required: 'Labelled LOGIN_REQUIRED',
     robots_disallowed: 'Labelled ROBOTS_DISALLOWED, or robots.txt blocks its crawl while no page scrapes',
+    terms_disallowed: 'Labelled TERMS_DISALLOWED: its terms forbid automated access; the note quotes the clause',
+    terms_pending: 'Its terms wait for the terms check, or the agents could not decide them: it is not crawled until they admit it',
     not_connecting: 'Its crawl or its scrapes fail to connect or to resolve the host, while no page scrapes',
     tls_error: 'Its crawl fails on the certificate or the secure connection, while no page scrapes',
     redirects_away: 'Its start page or its product pages redirect off its host, while no page scrapes',
@@ -2444,6 +2447,7 @@ function renderSourceHealth(source) {
         ${renderFailingUrls(source)}
         ${renderHeldRemovals(source)}
         ${renderSourceLabelHistory(source)}
+        ${renderSourceTerms(source)}
         <dl class="kv">
           <dt>Crawl</dt><dd>${crawl} · next ${nextCrawlText(source)}</dd>
           <dt>Scrape</dt><dd>${scrape}</dd>
@@ -2660,6 +2664,7 @@ const SOURCE_LABELS = {
     URL_PATTERN_APPROACH_NOT_APPLICABLE: 'URL PATTERN APPROACH NOT APPLICABLE',
     PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: 'PRODUCT SCHEMA APPROACH NOT APPLICABLE',
     ROBOTS_DISALLOWED: 'ROBOTS DISALLOWED',
+    TERMS_DISALLOWED: 'TERMS DISALLOWED',
     SHOP_CLOSED: 'SHOP CLOSED',
     BOT_PROTECTION: 'BOT PROTECTION',
     JAVASCRIPT_RENDERED: 'JAVASCRIPT RENDERED',
@@ -2679,7 +2684,7 @@ const RETIRED_SOURCE_LABELS = {
 const SOURCE_LABEL_TONES = {
     URL_PATTERN_APPROACH_NOT_APPLICABLE: 'warn', PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: 'warn',
     APPROACH_NOT_APPLICABLE: 'warn', JAVASCRIPT_RENDERED: 'warn',
-    ROBOTS_DISALLOWED: 'bad', SHOP_CLOSED: 'bad', BOT_PROTECTION: 'bad', LOGIN_REQUIRED: 'bad',
+    ROBOTS_DISALLOWED: 'bad', TERMS_DISALLOWED: 'bad', SHOP_CLOSED: 'bad', BOT_PROTECTION: 'bad', LOGIN_REQUIRED: 'bad',
     AGENTS_UNRESOLVED: 'neutral', OTHER: 'neutral'
 };
 
@@ -2719,7 +2724,7 @@ function renderSourceLabelForm(listingSourceId) {
     return `<div class="list-row">
       <select class="sm" aria-label="Label" id="sourceLabel-${id}">${Object.entries(SOURCE_LABELS).map(([label, name]) =>
           `<option value="${label}">${escapeHtml(name)}</option>`).join('')}</select>
-      <input class="sm" aria-label="Note" id="sourceLabelNote-${id}" maxlength="500" placeholder="Note (required for OTHER)">
+      <input class="sm" aria-label="Note" id="sourceLabelNote-${id}" maxlength="500" placeholder="Note (required for OTHER; TERMS DISALLOWED quotes the clause and links the page)">
       <button class="btn btn-primary btn-sm" onclick="labelSource('${id}')" title="Switches crawling off until the label is cleared" type="button">Label and stop crawling</button>
       <button class="btn btn-quiet btn-sm" onclick="toggleSourceLabelForm('${id}')" type="button">Cancel</button>
     </div>`;
@@ -2747,6 +2752,65 @@ async function labelSource(listingSourceId) {
 async function clearSourceLabel(listingSourceId) {
     try {
         await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/label`, {method: 'DELETE'});
+        await loadSourcePage();
+    } catch (error) {
+        alert(apiErrorMessage(error));
+    }
+}
+
+// ───────────────────────────── ListingSource terms ─────────────────────────────
+// Whether the source's terms allow the crawler (`docs/crawler/README.md#terms-check`), with the
+// pages read and the history. A human records the shop's written consent, which admits crawling
+// whatever its terms say, or clears the decision so the agents check the terms again.
+const TERMS_VERDICTS = {
+    ALLOWED: ['Terms allow crawling', 'ok'], NO_TERMS: ['No terms found', 'neutral'],
+    DISALLOWED: ['Terms forbid crawling', 'bad'], UNDECIDED: ['Terms undecided', 'warn'],
+    PARTNER_CONSENT: ['Partner consent', 'ok'],
+};
+const TERMS_EVENTS = {CLEARED: 'Cleared', TERMS_CHANGED: 'Terms changed'};
+
+function termsVerdictBadge(verdict) {
+    const [name, tone] = TERMS_VERDICTS[verdict] || [displayName(verdict), 'neutral'];
+    return `<span class="badge badge-${tone}">${escapeHtml(name)}</span>`;
+}
+
+function termsPageLinks(urls) {
+    return (urls || []).filter(isHttpUrl).map(url =>
+        `<a class="mono" href="${escapeHtmlAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(relativeToOrigin(url, urlOrigin(url)))}</a>`).join(', ');
+}
+
+function renderSourceTerms(source) {
+    const id = escapeHtmlAttr(source.listing_source_id);
+    const terms = source.terms;
+    const line = terms
+        ? `${termsVerdictBadge(terms.verdict)} by ${escapeHtml(actorWord(terms.decided_by))} ${timeBadge(terms.decided_at, 'Decided')}${terms.clause ? ` · “${escapeHtml(terms.clause)}”` : ''} · ${escapeHtml(terms.note)}${terms.terms_urls.length ? ` · ${termsPageLinks(terms.terms_urls)}` : ''}${terms.retry_at ? ` · checked again ${escapeHtml(untilText(terms.retry_at))}` : ''}`
+        : '<span class="badge badge-neutral">Terms not checked</span> the agents check them before the source is crawled';
+    const history = (source.terms_history || []).map(event => {
+        const what = event.event === 'DECIDED' ? termsVerdictBadge(event.verdict)
+            : `<span class="badge badge-neutral">${escapeHtml(TERMS_EVENTS[event.event] || event.event)}</span>`;
+        const note = event.note ? ` · ${escapeHtml(event.note)}` : '';
+        return `<li>${what} by ${escapeHtml(actorWord(event.actor))} ${timeBadge(event.occurred_at, 'At')}${note}</li>`;
+    }).join('');
+    const clear = terms ? ` <button class="btn-link" onclick="clearSourceTerms('${id}')" title="The agents check the terms again; where the terms gate holds, crawling stops until then" type="button">Clear</button>` : '';
+    return `<div class="status-line"><span class="badge badge-kind">Terms</span><div class="status-line-text">${line} · <button class="btn-link" onclick="recordPartnerConsent('${id}')" title="The shop agreed in writing to be crawled, whatever its terms say" type="button">Record partner consent</button>${clear}</div></div>
+      ${history ? `<details class="label-history"><summary>Terms history (${formatCount(source.terms_history.length)})</summary><ul>${history}</ul></details>` : ''}`;
+}
+
+async function recordPartnerConsent(listingSourceId) {
+    const note = prompt('Where is the shop\'s written consent recorded? (date, contract or mail)');
+    if (!note || !note.trim()) return;
+    try {
+        await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/terms`,
+            {method: 'PUT', body: JSON.stringify({verdict: 'PARTNER_CONSENT', note: note.trim()})});
+        await loadSourcePage();
+    } catch (error) {
+        alert(apiErrorMessage(error));
+    }
+}
+
+async function clearSourceTerms(listingSourceId) {
+    try {
+        await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/terms`, {method: 'DELETE'});
         await loadSourcePage();
     } catch (error) {
         alert(apiErrorMessage(error));

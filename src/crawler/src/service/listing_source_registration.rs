@@ -3,6 +3,8 @@
 
 use crate::crawl_root::{CrawlRoot, CrawlRootRejection};
 use crate::domain_move::repository::{AppliedDomainMove, apply_moves};
+pub use crate::review::model::TermsGate;
+use crate::review::model::TermsVerdict;
 use async_trait::async_trait;
 use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
 use sqlx::PgPool;
@@ -72,10 +74,12 @@ pub trait ListingSourceRegistrationSource: Send + Sync {
 #[async_trait]
 #[mockall::automock]
 pub trait ListingSourceRegistrationRepository: Send + Sync {
-    /// Upserts every source of `listing_sources`, keeping a labelled source disabled, disables
-    /// every crawl-enabled source it does not hold, and moves each source whose stored crawl root
-    /// differs to the snapshot's: the move clears the crawl state and frontier of the old root and
-    /// keeps the source's URLs, URL pattern and scrape state. A move onto the host a detected
+    /// Upserts every source of `listing_sources`, keeping a labelled source disabled and, under
+    /// the [`TermsGate`], one whose terms do not admit the crawler, disables every crawl-enabled
+    /// source it does not hold, and moves each source whose stored crawl root differs to the
+    /// snapshot's: the move clears the crawl state and frontier of the old root and keeps the
+    /// source's URLs, URL pattern and scrape state; a move to another site clears its terms
+    /// decision too. A move onto the host a detected
     /// domain move leads to carries the source's stored URLs over to that host. All of it commits
     /// together or not at all.
     async fn apply_snapshot(
@@ -274,13 +278,52 @@ fn shared_hosts<'a>(roots: impl Iterator<Item = &'a CrawlRoot>) -> HashSet<Strin
     shared
 }
 
+/// The terms verdicts that admit crawling, as SQL string literals.
+fn admitting_verdicts() -> String {
+    TermsVerdict::ALL
+        .into_iter()
+        .filter(|verdict| verdict.admits_crawl())
+        .map(|verdict| format!("'{}'", verdict.as_str()))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Clears the terms decision of each source of `ids`, whose crawl root moved to another site, and
+/// records the clear as the crawler's in its terms history, so the source waits for a decision of
+/// the new site's terms.
+async fn clear_terms_of_moved_roots(
+    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ids: &[uuid::Uuid],
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "WITH moved AS ( \
+             SELECT listing_source_id, terms_verdict IS NOT NULL AS was_decided \
+             FROM listing_sources WHERE listing_source_id = ANY($1)), \
+         cleared AS ( \
+             UPDATE listing_sources s \
+             SET terms_verdict = NULL, terms_note = NULL, terms_clause = NULL, \
+                 terms_urls = '{}', terms_fingerprint = NULL, terms_decided_at = NULL, \
+                 terms_decided_by = NULL, terms_checked_at = NULL, terms_retry_at = NULL, \
+                 terms_backfill = FALSE, updated = NOW() \
+             FROM moved WHERE s.listing_source_id = moved.listing_source_id \
+             RETURNING s.listing_source_id, moved.was_decided) \
+         INSERT INTO listing_source_terms_events (listing_source_id, event_kind, actor) \
+         SELECT listing_source_id, 'CLEARED', 'SYSTEM' FROM cleared WHERE was_decided",
+    )
+    .bind(ids)
+    .execute(&mut **transaction)
+    .await?;
+    Ok(())
+}
+
 pub struct ListingSourceRegistrationRepositoryImpl {
     pool: PgPool,
+    terms_gate: TermsGate,
 }
 
 impl ListingSourceRegistrationRepositoryImpl {
-    pub fn new(pool: PgPool) -> Self {
-        Self { pool }
+    pub fn new(pool: PgPool, terms_gate: TermsGate) -> Self {
+        Self { pool, terms_gate }
     }
 }
 
@@ -398,23 +441,45 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         .bind(&moved_ids)
         .execute(&mut *transaction)
         .await?;
+        // A moved root may present another site, whose terms are not the ones decided: the source
+        // waits for a new terms decision, and a backfill source loses its pass. A domain move the
+        // shop's own redirects showed presents the same shop, whose terms stand.
+        let redecided_ids = moved_ids
+            .iter()
+            .filter(|id| {
+                !applied_domain_moves
+                    .iter()
+                    .any(|applied| applied.listing_source_id == **id && applied.pattern_moved)
+            })
+            .copied()
+            .collect::<Vec<_>>();
+        clear_terms_of_moved_roots(&mut transaction, &redecided_ids).await?;
+
         for listing_source in listing_sources {
-            // A source is crawled while the scope admits it with a crawl root and no label stands.
-            // `in_crawl_scope` keeps what the scope admits, which the console's blockers read.
-            sqlx::query(
+            // A source is crawled while the scope admits it with a crawl root, no label stands
+            // and, under the terms gate, its terms admit it or it waits for its first terms
+            // decision in the backfill. `in_crawl_scope` keeps what the scope admits, which the
+            // terms queue and the console's blockers read.
+            sqlx::query(sqlx::AssertSqlSafe(format!(
                 "INSERT INTO listing_sources \
                     (listing_source_id, listing_source_name, listing_source_slug, crawl_enabled, \
                      in_crawl_scope, crawl_root_url, crawl_host, created, updated) \
-                 VALUES ($1, $2, $3, $4, $4 AND $5 IS NOT NULL, $5, $6, NOW(), NOW()) \
+                 VALUES ($1, $2, $3, $4 AND NOT $7, $4 AND $5 IS NOT NULL, $5, $6, NOW(), NOW()) \
                  ON CONFLICT (listing_source_id) DO UPDATE SET \
                     listing_source_name = EXCLUDED.listing_source_name, \
                     listing_source_slug = EXCLUDED.listing_source_slug, \
-                    crawl_enabled = $4 AND listing_sources.source_label IS NULL, \
+                    crawl_enabled = $4 \
+                        AND listing_sources.source_label IS NULL \
+                        AND (NOT $7 \
+                             OR COALESCE(listing_sources.terms_verdict IN ({admitting}), FALSE) \
+                             OR (listing_sources.terms_verdict IS NULL \
+                                 AND listing_sources.terms_backfill)), \
                     in_crawl_scope = EXCLUDED.in_crawl_scope, \
                     crawl_root_url = EXCLUDED.crawl_root_url, \
                     crawl_host = EXCLUDED.crawl_host, \
                     updated = NOW()",
-            )
+                admitting = admitting_verdicts(),
+            )))
             .bind(uuid::Uuid::from(listing_source.listing_source_id))
             .bind(listing_source.listing_source_name.as_ref())
             .bind(listing_source.listing_source_slug.to_string())
@@ -426,6 +491,7 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
                     .map(|root| root.url().as_str()),
             )
             .bind(listing_source.crawl_root.as_ref().map(CrawlRoot::host))
+            .bind(self.terms_gate.is_required())
             .execute(&mut *transaction)
             .await?;
         }

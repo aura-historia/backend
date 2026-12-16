@@ -933,6 +933,10 @@ impl Pass<'_> {
                 let report = match role {
                     AgentRole::Author => AgentReport::author(output, review.review_id),
                     AgentRole::Reviewer => AgentReport::reviewer(output, review.review_id),
+                    // The terms check works no review; its processes run outside the pass.
+                    AgentRole::Terms => Err(super::reports::ReportError::Malformed(
+                        "the review pass starts no terms process".to_owned(),
+                    )),
                 };
                 match report {
                     Ok(report) => {

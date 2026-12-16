@@ -4,9 +4,9 @@
 
 use super::ListingSourceOverviewReader;
 use crate::review::model::{
-    FAILING_URL_EXAMPLES, FAILING_URL_MESSAGE_CHARS, FailingUrl, ListingSourceDetail,
+    AppliedTerms, FAILING_URL_EXAMPLES, FAILING_URL_MESSAGE_CHARS, FailingUrl, ListingSourceDetail,
     NonProductLoopHold, ReviewActor, SourceLabel, SourceLabelEvent, SourceLabelEventKind,
-    UrlPatternOverview,
+    TermsEvent, TermsEventKind, TermsVerdict, UrlPatternOverview,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, non_product_loop_hold_event};
 use crate::scraper::css_selector::product_schema::decode_stored_product_schemas;
@@ -99,6 +99,28 @@ const LABEL_HISTORY: &str = "
     WHERE listing_source_id = $1
     ORDER BY occurred_at, event_id";
 
+/// The terms decision of a ListingSource, a row without one when it has none. Binds `$1`, the
+/// ListingSource.
+const TERMS_DECISION: &str = "
+    SELECT terms_verdict, terms_note, terms_clause, terms_urls, terms_decided_at,
+           terms_decided_by, terms_checked_at, terms_retry_at
+    FROM listing_sources
+    WHERE listing_source_id = $1 AND terms_verdict IS NOT NULL";
+
+/// The terms history of a ListingSource, oldest first. Binds `$1`, the ListingSource.
+const TERMS_HISTORY: &str = "
+    SELECT event_kind, terms_verdict, note, clause, terms_urls, actor, occurred_at
+    FROM listing_source_terms_events
+    WHERE listing_source_id = $1
+    ORDER BY occurred_at, event_id";
+
+/// The label and terms histories of a ListingSource, oldest first, and its terms decision.
+struct SourceHistories {
+    labels: Vec<SourceLabelEvent>,
+    terms: Option<AppliedTerms>,
+    terms_events: Vec<TermsEvent>,
+}
+
 impl ListingSourceDetailReader {
     pub fn new(overviews: ListingSourceOverviewReader) -> Self {
         Self {
@@ -142,6 +164,20 @@ impl ListingSourceDetailReader {
             .iter()
             .map(label_event_of_row)
             .collect::<Result<Vec<_>, _>>()?;
+        let terms = sqlx::query(TERMS_DECISION)
+            .bind(listing_source_id.as_uuid())
+            .fetch_optional(&self.pool)
+            .await?
+            .as_ref()
+            .map(applied_terms_of_row)
+            .transpose()?;
+        let terms_events = sqlx::query(TERMS_HISTORY)
+            .bind(listing_source_id.as_uuid())
+            .fetch_all(&self.pool)
+            .await?
+            .iter()
+            .map(terms_event_of_row)
+            .collect::<Result<Vec<_>, _>>()?;
         let non_product_loop_hold = sqlx::query(NON_PRODUCT_LOOP_HOLD)
             .bind(listing_source_id.as_uuid())
             .fetch_optional(&self.pool)
@@ -153,7 +189,11 @@ impl ListingSourceDetailReader {
             overview,
             &row,
             failing_urls,
-            label_history,
+            SourceHistories {
+                labels: label_history,
+                terms,
+                terms_events,
+            },
             non_product_loop_hold,
         )?))
     }
@@ -186,6 +226,49 @@ fn invalid_persisted(column: &str, value: &str) -> sqlx::Error {
     sqlx::Error::Decode(format!("invalid persisted {column} `{value}`").into())
 }
 
+fn persisted_terms_verdict(name: &str) -> Result<TermsVerdict, sqlx::Error> {
+    TermsVerdict::from_persisted(name).ok_or_else(|| invalid_persisted("terms_verdict", name))
+}
+
+fn persisted_actor(name: &str) -> Result<ReviewActor, sqlx::Error> {
+    ReviewActor::from_persisted(name).ok_or_else(|| invalid_persisted("actor", name))
+}
+
+/// The terms decision of the row; a verdict or actor none has fails the read.
+fn applied_terms_of_row(row: &PgRow) -> Result<AppliedTerms, sqlx::Error> {
+    let verdict: String = row.try_get("terms_verdict")?;
+    let decided_by: String = row.try_get("terms_decided_by")?;
+    Ok(AppliedTerms {
+        verdict: persisted_terms_verdict(&verdict)?,
+        note: row.try_get("terms_note")?,
+        clause: row.try_get("terms_clause")?,
+        terms_urls: row.try_get("terms_urls")?,
+        decided_at: row.try_get("terms_decided_at")?,
+        decided_by: persisted_actor(&decided_by)?,
+        checked_at: row.try_get("terms_checked_at")?,
+        retry_at: row.try_get("terms_retry_at")?,
+    })
+}
+
+/// One entry of the terms history; a kind, verdict or actor no entry may carry fails the read.
+fn terms_event_of_row(row: &PgRow) -> Result<TermsEvent, sqlx::Error> {
+    let kind: String = row.try_get("event_kind")?;
+    let actor: String = row.try_get("actor")?;
+    Ok(TermsEvent {
+        event: TermsEventKind::from_persisted(&kind)
+            .ok_or_else(|| invalid_persisted("event_kind", &kind))?,
+        verdict: row
+            .try_get::<Option<String>, _>("terms_verdict")?
+            .map(|name| persisted_terms_verdict(&name))
+            .transpose()?,
+        note: row.try_get("note")?,
+        clause: row.try_get("clause")?,
+        terms_urls: row.try_get("terms_urls")?,
+        actor: persisted_actor(&actor)?,
+        occurred_at: row.try_get("occurred_at")?,
+    })
+}
+
 fn non_product_loop_hold_of_row(row: &PgRow) -> Result<NonProductLoopHold, sqlx::Error> {
     Ok(NonProductLoopHold {
         review_id: crawler_review_id_from_uuid(row.try_get("review_id")?)?,
@@ -209,7 +292,7 @@ fn detail_of_row(
     overview: crate::review::model::ListingSourceOverview,
     row: &PgRow,
     failing_urls: Vec<FailingUrl>,
-    label_history: Vec<SourceLabelEvent>,
+    histories: SourceHistories,
     non_product_loop_hold: Option<NonProductLoopHold>,
 ) -> Result<ListingSourceDetail, sqlx::Error> {
     let decode = |source: serde_json::Error| sqlx::Error::Decode(Box::new(source));
@@ -276,7 +359,9 @@ fn detail_of_row(
             .transpose()?,
         live_schemas_since: row.try_get("schemas_updated")?,
         failing_urls,
-        label_history,
+        label_history: histories.labels,
+        terms: histories.terms,
+        terms_history: histories.terms_events,
         non_product_loop_hold,
     })
 }

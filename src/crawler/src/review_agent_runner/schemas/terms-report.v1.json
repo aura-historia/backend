@@ -1,0 +1,20 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["listing_source_id", "verdict", "summary"],
+  "properties": {
+    "listing_source_id": {
+      "type": "string",
+      "description": "The id of the ListingSource whose terms you checked, such as ls_01..."
+    },
+    "verdict": {
+      "type": "string",
+      "enum": ["ALLOWED", "NO_TERMS", "DISALLOWED", "UNDECIDED", "NOT_DECIDED"],
+      "description": "What you decided with decide_source_terms; NOT_DECIDED when it refused or you could not call it."
+    },
+    "summary": {
+      "type": "string",
+      "description": "What you read and why you decided so, naming the pages."
+    }
+  }
+}

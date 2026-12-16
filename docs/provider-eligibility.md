@@ -112,6 +112,36 @@ sends it and labels one only when it cannot crawl it. The mechanics are owned by
   and is not crawled.
 - Bot protection, JavaScript-only pages, a login and the failed extraction approaches do not
   make a source ineligible. They park a source that is in scope until they clear.
+- A source whose robots.txt or own terms refuse automated access is not crawled, whatever it
+  sells: see [shop terms](#shop-terms).
+
+### Shop terms
+
+> **Draft, awaiting legal sign-off.** The crawler applies these rules; legal confirms or amends
+> them here, and a change follows [changing a criterion](#changing-a-criterion).
+
+Before the crawler crawls a source it reads the shop's own terms (AGB, terms and conditions,
+terms of use, the legal notice where it holds terms of use) and stays away when they refuse
+automated access. robots.txt is read first: a shop whose robots.txt refuses the crawler is
+`ROBOTS_DISALLOWED`, and its terms are not read. The mechanics are owned by the
+[crawler guide](crawler/README.md#terms-check).
+
+The terms refuse the crawler (`TERMS_DISALLOWED`) when a clause holds any of:
+
+- an explicit ban on automated access, scraping, crawlers, spiders, robots or bots;
+- a ban on the systematic or automated extraction, copying or reuse of the catalogue or its data;
+- a reservation of text and data mining rights (§ 44b UrhG, Art. 4 of Directive 2019/790),
+  a reservation against AI training or machine-readable use included.
+
+These do not refuse it: a general copyright notice ("all rights reserved"), a ban on reusing
+images, photos or texts, a ban on commercial use of the content without a text and data mining
+reservation, and ordinary sales, payment, delivery and withdrawal terms. A shop that publishes no
+terms is crawled. Terms that cannot be read or judged keep the source uncrawled until they can.
+
+A partner's written consent overrides its terms; only a human records it. Decided terms are
+checked again every 30 days, and a change in their text is decided anew. A source that turns
+`TERMS_DISALLOWED` stops being crawled; the listings it already published are not withdrawn by
+this rule.
 
 ## Changing a criterion
 

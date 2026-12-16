@@ -215,6 +215,12 @@ impl AgentDecisionPolicy {
         &self.limits
     }
 
+    /// The terms gate the scope refresh applies (`docs/crawler/README.md#terms-check`): a
+    /// ListingSource is crawled only once its terms admit it where the review agents decide them.
+    pub const fn terms_gate(&self) -> crate::review::model::TermsGate {
+        crate::review::model::TermsGate::of(self.authoring)
+    }
+
     /// The agents' needs-repair rounds at which a pending review waits for a human: the
     /// `max_repair_rounds` limit where the review agents work the reviews, and `None` elsewhere,
     /// where no review ever waits for a human. A query that selects reviews by it binds this value.

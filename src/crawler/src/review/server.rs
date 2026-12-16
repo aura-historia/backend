@@ -19,7 +19,7 @@ use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
 use crate::review::readers::{
     ConsoleOverviewReader, HeldRemovalReader, ListingSourceDetailReader,
     ListingSourceOverviewReader, ReviewQueueReader, SourceEventReader, SourceProductUrlReader,
-    URL_TOTALS_MAX_AGE, persisted_row_failure,
+    TermsQueueReader, URL_TOTALS_MAX_AGE, persisted_row_failure,
 };
 use crate::review::repository::{Approval, CrawlerReviewRepository, ReviewRepositoryError};
 use crate::scraper::css_selector::rule::ExtractionRule;
@@ -68,6 +68,8 @@ mod schema_matrix;
 mod selector_probe;
 mod source_label;
 mod source_pages;
+mod source_terms;
+mod terms_reads;
 pub(crate) use parked_sources::RETRY_PARKED;
 mod url_pattern_check;
 mod url_pattern_narrowing;
@@ -87,6 +89,9 @@ pub struct ReviewServer {
     source_events: SourceEventReader,
     source_product_urls: SourceProductUrlReader,
     held_removals: HeldRemovalReader,
+    terms_queue: TermsQueueReader,
+    /// The terms pages the terms check read lately, which a terms decision fingerprints.
+    terms_reads: terms_reads::TermsReads,
     access: ReviewAccess,
     html_fetcher: Arc<dyn HtmlFetcher>,
     /// The console's cap on live matrix refreshes, candidate evaluations and page projections.
@@ -110,7 +115,8 @@ impl ReviewServer {
     ) -> Self {
         let review_queue = ReviewQueueReader::of(&repository);
         let listing_sources = ListingSourceOverviewReader::new(repository.pool().clone())
-            .with_stored_url_totals(URL_TOTALS_MAX_AGE);
+            .with_stored_url_totals(URL_TOTALS_MAX_AGE)
+            .with_terms_gate(repository.agent_decisions().terms_gate());
         Self {
             listing_source_details: ListingSourceDetailReader::new(listing_sources.clone()),
             overview: ConsoleOverviewReader::new(&repository, listing_sources.clone()),
@@ -120,6 +126,8 @@ impl ReviewServer {
             listing_sources,
             source_product_urls: SourceProductUrlReader::new(repository.pool().clone()),
             held_removals: HeldRemovalReader::new(repository.pool().clone()),
+            terms_queue: TermsQueueReader::new(repository.pool().clone()),
+            terms_reads: terms_reads::TermsReads::default(),
             repository,
             live_jobs: LiveJobLimit::new(config.max_concurrent_live_jobs),
             access: ReviewAccess::new(config),
@@ -337,6 +345,9 @@ impl ReviewServer {
             return response;
         }
         if let Some(response) = self.route_url_pattern_check(&request).await {
+            return response;
+        }
+        if let Some(response) = self.route_source_terms(&request, actor).await {
             return response;
         }
         if let Some(response) = self.route_parked_sources(&request, actor).await {
@@ -1490,6 +1501,13 @@ fn review_error(error: ReviewRepositoryError) -> HttpResponse {
             &json!({ "error": error.to_string(), "reason": "PAGES_NOT_INSPECTED" }),
         ),
         ReviewRepositoryError::HumanLabelStands(_) => conflict(&error, "HUMAN_LABEL"),
+        ReviewRepositoryError::TermsAlreadyDecided(_) => conflict(&error, "ALREADY_DECIDED"),
+        ReviewRepositoryError::TermsCheckOnlyLabel => conflict(&error, "TERMS_CHECK_ONLY_LABEL"),
+        ReviewRepositoryError::SourceNotInCrawlScope(_) => conflict(&error, "NOT_IN_CRAWL_SCOPE"),
+        ReviewRepositoryError::TermsVerdictHumanOnly(_) => HttpResponse::json(
+            403,
+            &json!({ "error": error.to_string(), "reason": "HUMAN_ONLY_VERDICT" }),
+        ),
         ReviewRepositoryError::IncompleteCoverage { coverage, .. }
         | ReviewRepositoryError::StaleCoverageAcknowledgement { coverage, .. } => {
             HttpResponse::json(
@@ -6736,6 +6754,221 @@ Origin: http://127.0.0.1:7878/x
                 let (status, missing) = send(&server, &request, &body).await;
                 assert!(status.starts_with("HTTP/1.1 404"), "{status} {missing}");
             }
+        }
+    }
+    mod source_terms {
+        use super::needs_repair::{AUTHOR_TOKEN, REVIEWER_TOKEN, TOKEN, send, send_as};
+        use super::*;
+        use crate::scraper::scraper_service::html_fetcher::FetchedHtml;
+        use listing_source_core::ListingSourceId;
+        use serde_json::json;
+        use test_api::IntegrationTestService as _;
+
+        const CLAUSE: &str =
+            "Das automatisierte Auslesen dieses Shops durch Crawler oder Bots ist untersagt";
+
+        async fn insert_source(pool: &sqlx::PgPool, name: &str, host: &str) -> ListingSourceId {
+            let listing_source_id = ListingSourceId::new();
+            sqlx::query(
+                "INSERT INTO listing_sources \
+                 (listing_source_id, listing_source_name, listing_source_slug, crawl_enabled, \
+                  in_crawl_scope, crawl_root_url, crawl_host, created, updated) \
+                 VALUES ($1, $2, $2, FALSE, TRUE, 'https://' || $3 || '/', $3, NOW(), NOW())",
+            )
+            .bind(listing_source_id.as_uuid())
+            .bind(name)
+            .bind(host)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("insert fixture: {error}"));
+            listing_source_id
+        }
+
+        /// The author agent reads the terms queue, has robots.txt checked, reads the shop's terms
+        /// page and decides once, the console storing what it read without fetching it again and
+        /// refusing a clause the page does not show; a refused crawl root is labelled
+        /// `ROBOTS_DISALLOWED` without a terms read; the reviewer decides nothing, and only a human
+        /// records a partner's consent, which lifts `TERMS_DISALLOWED`, or clears the decision.
+        #[test_api::aura_integration_test(services = [crate::test_support::CrawlerDatabase], isolated = true)]
+        async fn should_let_the_author_decide_a_queued_source_s_terms_from_the_page_it_read() {
+            let pool = test_api::get_postgres_client().await;
+            let listing_source_id = insert_source(&pool, "Uhren Antik", "shop.example").await;
+            let blocked_id = insert_source(&pool, "Closed Door", "blocked.example").await;
+            let mut fetches = MockHtmlFetcher::new();
+            // The crawl root of each source and the terms page once: a decision reuses the read.
+            fetches.expect_fetch().times(3).returning(|url| {
+                let url = url.clone();
+                Box::pin(async move {
+                    match (url.host_str(), url.path()) {
+                        (Some("blocked.example"), _) => Err(FetchError::Network {
+                            kind: NetworkErrorKind::RobotsDisallowed,
+                            details: format!(
+                                "robots.txt disallows {url} (User-agent: *; Disallow: /)"
+                            ),
+                        }),
+                        (_, "/agb") => Ok(FetchedHtml {
+                            html: format!(
+                                "<main><h1>AGB</h1><p>§ 9 Nutzung. {CLAUSE}.</p></main>"
+                            ),
+                            final_url: url,
+                            status: reqwest::StatusCode::OK,
+                        }),
+                        _ => Ok(FetchedHtml {
+                            html: "<main><h1>Antike Uhren</h1></main><footer><a href=\"/agb\">AGB</a></footer>".to_owned(),
+                            final_url: url,
+                            status: reqwest::StatusCode::OK,
+                        }),
+                    }
+                })
+            });
+            let server = ReviewServer::new(
+                CrawlerReviewRepository::new(pool),
+                ReviewServerConfig {
+                    bind_addr: SocketAddr::from(([127, 0, 0, 1], 0)),
+                    auth_token: Some(TOKEN.to_owned()),
+                    agent_tokens: Some(ReviewAgentTokens::of(AUTHOR_TOKEN, REVIEWER_TOKEN)),
+                    local_mutations_without_token: false,
+                    max_concurrent_live_jobs: DEFAULT_MAX_CONCURRENT_LIVE_JOBS,
+                },
+                Arc::new(fetches),
+            );
+
+            let (_, queue) = send_as(&server, AUTHOR_TOKEN, "GET /api/source-terms", "").await;
+            assert_eq!(queue["total"], 2, "{queue}");
+            let (status, blocked) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("POST /api/source-terms/{blocked_id}/robots"),
+                "{}",
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {blocked}");
+            assert_eq!(blocked["robots"], "DISALLOWED", "{blocked}");
+            assert_eq!(blocked["label"]["label"], "ROBOTS_DISALLOWED", "{blocked}");
+            let robots = format!("POST /api/source-terms/{listing_source_id}/robots");
+            let (status, refused) = send_as(&server, REVIEWER_TOKEN, &robots, "{}").await;
+            assert!(status.starts_with("HTTP/1.1 403"), "{status} {refused}");
+            let (_, allowed) = send_as(&server, AUTHOR_TOKEN, &robots, "{}").await;
+            assert_eq!(allowed, json!({ "robots": "ALLOWED" }));
+            let (status, page) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("GET /api/source-terms/{listing_source_id}/page?url=%2Fagb"),
+                "",
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {page}");
+            assert!(
+                page["projection"]
+                    .as_str()
+                    .unwrap_or_default()
+                    .contains(CLAUSE),
+                "{page}"
+            );
+            let (status, off_host) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!(
+                    "GET /api/source-terms/{listing_source_id}/page?url=https%3A%2F%2Felsewhere.example%2Fagb"
+                ),
+                "",
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 400"), "{status} {off_host}");
+
+            let decide = format!("POST /api/source-terms/{listing_source_id}");
+            let disallowed = |clause: &str| {
+                json!({
+                    "verdict": "DISALLOWED",
+                    "note": "§ 9 of /agb forbids crawlers",
+                    "terms_urls": ["https://shop.example/agb"],
+                    "clause": clause,
+                    "clause_url": "https://shop.example/agb",
+                })
+                .to_string()
+            };
+            let (status, refused) =
+                send_as(&server, REVIEWER_TOKEN, &decide, &disallowed(CLAUSE)).await;
+            assert!(status.starts_with("HTTP/1.1 403"), "{status} {refused}");
+            let (status, refused) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &decide,
+                &disallowed("Crawler sind auf dieser Seite jederzeit willkommen"),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 422"), "{status} {refused}");
+            assert_eq!(refused["reason"], "CLAUSE_NOT_FOUND", "{refused}");
+            let (status, refused) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &decide,
+                &json!({ "verdict": "PARTNER_CONSENT", "note": "the shop wrote to us" })
+                    .to_string(),
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 403"), "{status} {refused}");
+            assert_eq!(refused["reason"], "HUMAN_ONLY_VERDICT", "{refused}");
+            let (status, decided) =
+                send_as(&server, AUTHOR_TOKEN, &decide, &disallowed(CLAUSE)).await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {decided}");
+            assert_eq!(
+                (
+                    &decided["verdict"],
+                    &decided["decided_by"],
+                    &decided["label_effect"],
+                    &decided["label"]
+                ),
+                (
+                    &json!("DISALLOWED"),
+                    &json!("AGENT_AUTHOR"),
+                    &json!("LABELLED"),
+                    &json!("TERMS_DISALLOWED")
+                ),
+                "{decided}"
+            );
+            let (status, again) =
+                send_as(&server, AUTHOR_TOKEN, &decide, &disallowed(CLAUSE)).await;
+            assert!(status.starts_with("HTTP/1.1 409"), "{status} {again}");
+            assert_eq!(again["reason"], "ALREADY_DECIDED", "{again}");
+
+            let source_route = format!("/api/listing-sources/{listing_source_id}/terms");
+            let consent = json!({
+                "verdict": "PARTNER_CONSENT",
+                "note": "the shop agreed in writing on 2026-12-01"
+            })
+            .to_string();
+            let (status, _) = send_as(
+                &server,
+                AUTHOR_TOKEN,
+                &format!("PUT {source_route}"),
+                &consent,
+            )
+            .await;
+            assert!(status.starts_with("HTTP/1.1 401"), "{status}");
+            let (status, consented) = send(&server, &format!("PUT {source_route}"), &consent).await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status} {consented}");
+            assert_eq!(consented["label_effect"], "CLEARED_LABEL", "{consented}");
+            let detail_route = format!("GET /api/listing-sources/{listing_source_id}");
+            let (_, detail) = send(&server, &detail_route, "").await;
+            assert_eq!(detail["terms"]["verdict"], "PARTNER_CONSENT", "{detail}");
+            assert!(detail["source_label"].is_null(), "{detail}");
+            let (status, _) = send(&server, &format!("DELETE {source_route}"), "").await;
+            assert!(status.starts_with("HTTP/1.1 200"), "{status}");
+            let (_, detail) = send(&server, &detail_route, "").await;
+            assert!(detail["terms"].is_null(), "{detail}");
+            assert_eq!(
+                detail["terms_history"].as_array().map(|history| history
+                    .iter()
+                    .map(|event| (event["event"].clone(), event["verdict"].clone()))
+                    .collect::<Vec<_>>()),
+                Some(vec![
+                    (json!("DECIDED"), json!("DISALLOWED")),
+                    (json!("DECIDED"), json!("PARTNER_CONSENT")),
+                    (json!("CLEARED"), json!(null)),
+                ]),
+                "{detail}"
+            );
         }
     }
     mod url_pattern_exclusion {

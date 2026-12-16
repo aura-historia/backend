@@ -101,7 +101,8 @@ impl RoleTokenFile {
                 source,
             })?;
         let token = match self.role {
-            AgentRole::Author => tokens.author,
+            // The terms role is the author agent with other tools.
+            AgentRole::Author | AgentRole::Terms => tokens.author,
             AgentRole::Reviewer => tokens.reviewer,
         };
         if token.is_empty() || !token.bytes().all(|byte| byte.is_ascii_alphanumeric()) {
@@ -159,10 +160,16 @@ pub(super) mod tests {
 
         let author = RoleTokenFile::new(directory.path(), AgentRole::Author).read();
         let reviewer = RoleTokenFile::new(directory.path(), AgentRole::Reviewer).read();
+        let terms = RoleTokenFile::new(directory.path(), AgentRole::Terms).read();
 
         assert_eq!(
             author.map(|token| token.authorization()).ok(),
             Some("Bearer authortoken1".to_owned())
+        );
+        assert_eq!(
+            terms.map(|token| token.authorization()).ok(),
+            Some("Bearer authortoken1".to_owned()),
+            "the terms role acts as the author agent"
         );
         assert_eq!(
             reviewer.map(|token| token.authorization()).ok(),

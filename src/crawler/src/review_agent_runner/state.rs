@@ -56,6 +56,11 @@ pub struct RunnerState {
     /// removal holds: read, so that such a state still loads, and never written again.
     #[serde(default, rename = "qualification_failures", skip_serializing)]
     retired_qualification_failures: BTreeMap<ListingSourceId, FailureStreak>,
+    /// Each ListingSource whose terms processes ended without a decision: how many did in a row,
+    /// and until when the source waits before its next one. Left out while empty, so a runner of
+    /// an older build still reads the state.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub terms_failures: BTreeMap<ListingSourceId, FailureStreak>,
     /// Each review whose page classifier processes ended without a verdict: how many did in a
     /// row, and until when the review waits before its next one. Left out while empty, so a
     /// runner of an older build still reads the state.
@@ -83,7 +88,7 @@ pub struct LeftForHuman {
     pub until: OffsetDateTime,
 }
 
-/// A run of agent processes on one review that ended without a decision: how many in a
+/// A run of agent processes on one source or review that ended without a decision: how many in a
 /// row, and until when the next one waits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FailureStreak {
@@ -255,6 +260,13 @@ mod tests {
             )]),
             last_digest: Some(NOW - Duration::hours(3)),
             retired_qualification_failures: BTreeMap::new(),
+            terms_failures: BTreeMap::from([(
+                ListingSourceId::new(),
+                FailureStreak {
+                    in_a_row: 2,
+                    until: NOW + Duration::hours(3),
+                },
+            )]),
             classification_failures: BTreeMap::new(),
             unreachable_shops: BTreeMap::from([(
                 review_id,

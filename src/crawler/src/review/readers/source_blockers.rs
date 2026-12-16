@@ -153,6 +153,11 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
     };
     match blocker {
         SourceBlocker::NoCrawlRoot => both("crawl_enabled AND NOT in_crawl_scope"),
+        SourceBlocker::TermsPending => Some((
+            "source_label IS NULL AND in_crawl_scope AND terms_withhold".to_owned(),
+            "source_label IS NULL AND in_crawl_scope AND terms_withhold AND NOT crawl_enabled"
+                .to_owned(),
+        )),
         SourceBlocker::CrawlingOff => {
             both("source_label IS NULL AND NOT crawl_enabled AND NOT in_crawl_scope")
         }
@@ -181,6 +186,7 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
         | SourceBlocker::RefusesCrawler
         | SourceBlocker::LoginRequired
         | SourceBlocker::RobotsDisallowed
+        | SourceBlocker::TermsDisallowed
         | SourceBlocker::NotConnecting
         | SourceBlocker::TlsError
         | SourceBlocker::RedirectsAway

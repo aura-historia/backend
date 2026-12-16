@@ -7,6 +7,7 @@ mod author;
 mod page_reading;
 mod reviewer;
 mod shared;
+mod terms;
 
 use super::bounds::{MAX_TOOL_OUTPUT_BYTES, bound_answer};
 use super::console::{ConsoleAnswer, ConsoleClient, ConsoleError};
@@ -227,6 +228,12 @@ impl ToolDefinition {
         self.requires("review_id")
     }
 
+    /// Whether the tool works on one ListingSource, the one its required `listing_source_id`
+    /// argument names.
+    pub fn takes_listing_source(&self) -> bool {
+        self.requires("listing_source_id")
+    }
+
     fn requires(&self, argument: &str) -> bool {
         self.tool
             .input_schema
@@ -378,12 +385,17 @@ fn object_schema<T: JsonSchema>(settings: SchemaSettings) -> Option<JsonObject> 
     Some(schema)
 }
 
-/// The tools of `role`, in the order they are listed.
+/// The tools of `role`, in the order they are listed. The terms role works no review, so it has
+/// none of the review tools both review agents share.
 pub fn tools_for(role: AgentRole) -> Result<Vec<ToolDefinition>, ToolSchemaError> {
+    if role == AgentRole::Terms {
+        return terms::tools();
+    }
     let mut tools = shared::tools()?;
     tools.extend(match role {
         AgentRole::Author => author::tools()?,
         AgentRole::Reviewer => reviewer::tools()?,
+        AgentRole::Terms => Vec::new(),
     });
     Ok(tools)
 }
@@ -588,6 +600,33 @@ mod tests {
                 .map(|name| (*name).to_owned())
                 .collect::<Vec<_>>()
         );
+    }
+
+    /// The terms role has only its two tools, each on one ListingSource and none on a review.
+    #[test]
+    fn should_give_the_terms_role_only_its_tools_on_one_listing_source() {
+        let tools = tools_for(AgentRole::Terms).unwrap_or_else(|error| panic!("{error}"));
+        assert_eq!(
+            tools.iter().map(ToolDefinition::name).collect::<Vec<_>>(),
+            vec!["read_source_page", "decide_source_terms"]
+        );
+        for tool in &tools {
+            assert!(tool.takes_listing_source(), "{}", tool.name());
+            assert!(!tool.takes_review(), "{}", tool.name());
+        }
+        let decide = tools
+            .iter()
+            .find(|tool| tool.name() == "decide_source_terms")
+            .unwrap_or_else(|| panic!("decide_source_terms"));
+        let schema = serde_json::to_string(&*decide.tool().input_schema)
+            .unwrap_or_else(|error| panic!("{error}"));
+        for verdict in crate::review::model::TermsVerdict::ALL {
+            assert_eq!(
+                schema.contains(&format!("\"{}\"", verdict.as_str())),
+                !verdict.is_human_only(),
+                "{verdict:?}: {schema}"
+            );
+        }
     }
 
     #[test]

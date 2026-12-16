@@ -22,6 +22,10 @@ pub enum SourceLabel {
     ProductSchemaApproachNotApplicable,
     /// The shop's robots.txt refuses the crawler: a refused permission, not a technical block.
     RobotsDisallowed,
+    /// The shop's terms forbid automated access, the extraction of its catalogue or text and data
+    /// mining: a refused permission like `ROBOTS_DISALLOWED`. The note quotes the clause word for
+    /// word and links the terms page (`docs/crawler/README.md#terms-check`).
+    TermsDisallowed,
     /// The domain is parked or for sale, the business shut down, or the site is long gone.
     ShopClosed,
     /// A bot protection keeps the crawler out.
@@ -45,10 +49,11 @@ pub enum SourceLabel {
 
 impl SourceLabel {
     /// Every label a ListingSource may carry, the retired one included.
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::UrlPatternApproachNotApplicable,
         Self::ProductSchemaApproachNotApplicable,
         Self::RobotsDisallowed,
+        Self::TermsDisallowed,
         Self::ShopClosed,
         Self::BotProtection,
         Self::JavascriptRendered,
@@ -59,10 +64,11 @@ impl SourceLabel {
     ];
 
     /// The labels a new label may use: every label but the retired one.
-    pub const OFFERED: [Self; 9] = [
+    pub const OFFERED: [Self; 10] = [
         Self::UrlPatternApproachNotApplicable,
         Self::ProductSchemaApproachNotApplicable,
         Self::RobotsDisallowed,
+        Self::TermsDisallowed,
         Self::ShopClosed,
         Self::BotProtection,
         Self::JavascriptRendered,
@@ -77,6 +83,7 @@ impl SourceLabel {
             Self::UrlPatternApproachNotApplicable => "URL_PATTERN_APPROACH_NOT_APPLICABLE",
             Self::ProductSchemaApproachNotApplicable => "PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE",
             Self::RobotsDisallowed => "ROBOTS_DISALLOWED",
+            Self::TermsDisallowed => "TERMS_DISALLOWED",
             Self::ShopClosed => "SHOP_CLOSED",
             Self::BotProtection => "BOT_PROTECTION",
             Self::JavascriptRendered => "JAVASCRIPT_RENDERED",
@@ -116,6 +123,10 @@ pub enum SourceLabelError {
     #[error("the label OTHER needs a note")]
     OtherNeedsNote,
     #[error(
+        "the label TERMS_DISALLOWED needs a note that quotes the refusing clause word for word, in quotation marks and at least {MIN_QUOTED_CLAUSE_CHARS} characters long, and links the terms page with its http(s) URL"
+    )]
+    TermsDisallowedNeedsClauseAndLink,
+    #[error(
         "the label APPROACH_NOT_APPLICABLE is retired; use URL_PATTERN_APPROACH_NOT_APPLICABLE or PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE"
     )]
     RetiredLabel,
@@ -148,8 +159,42 @@ impl TryFrom<String> for SourceLabelNote {
     }
 }
 
+/// The fewest characters of the clause a `TERMS_DISALLOWED` note quotes.
+pub const MIN_QUOTED_CLAUSE_CHARS: usize = 10;
+
+/// The quotation marks a clause may be quoted in, in the languages of the shops the crawler reads.
+const QUOTATION_MARKS: [char; 9] = ['"', '“', '”', '„', '«', '»', '‚', '‘', '’'];
+
+/// Whether `c` is one of the quotation marks a clause may be quoted in.
+pub(super) fn is_quotation_mark(c: char) -> bool {
+    QUOTATION_MARKS.contains(&c)
+}
+
+/// Whether `note` quotes a clause of at least [`MIN_QUOTED_CLAUSE_CHARS`] characters between two
+/// quotation marks and names an http(s) URL, the terms page it was read on.
+fn quotes_a_clause_and_links_a_page(note: &str) -> bool {
+    let links = note.split_whitespace().any(|word| {
+        let word = word.trim_start_matches(|c: char| !c.is_alphanumeric());
+        (word.starts_with("https://") || word.starts_with("http://"))
+            && url::Url::parse(word.trim_end_matches(|c: char| !c.is_alphanumeric() && c != '/'))
+                .is_ok_and(|url| url.host_str().is_some())
+    });
+    let quotes: Vec<(usize, char)> = note
+        .char_indices()
+        .filter(|(_, c)| is_quotation_mark(*c))
+        .collect();
+    let quotes_a_clause = quotes.windows(2).any(|pair| {
+        note[pair[0].0 + pair[0].1.len_utf8()..pair[1].0]
+            .trim()
+            .chars()
+            .count()
+            >= MIN_QUOTED_CLAUSE_CHARS
+    });
+    links && quotes_a_clause
+}
+
 /// What a ListingSource is labelled with: a label that is not retired, with a note that `OTHER`
-/// requires.
+/// requires and a `TERMS_DISALLOWED` note that quotes the clause and links the terms page.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "SourceLabelPayload")]
 pub struct SourceLabelRequest {
@@ -175,6 +220,13 @@ impl SourceLabelRequest {
         }
         if label == SourceLabel::Other && note.is_none() {
             return Err(SourceLabelError::OtherNeedsNote);
+        }
+        if label == SourceLabel::TermsDisallowed
+            && !note
+                .as_ref()
+                .is_some_and(|note| quotes_a_clause_and_links_a_page(note.as_str()))
+        {
+            return Err(SourceLabelError::TermsDisallowedNeedsClauseAndLink);
         }
         Ok(Self { label, note })
     }
@@ -223,6 +275,7 @@ impl super::QueryValue for SourceLabel {
             Self::ProductSchemaApproachNotApplicable,
         ),
         ("ROBOTS_DISALLOWED", Self::RobotsDisallowed),
+        ("TERMS_DISALLOWED", Self::TermsDisallowed),
         ("SHOP_CLOSED", Self::ShopClosed),
         ("BOT_PROTECTION", Self::BotProtection),
         ("JAVASCRIPT_RENDERED", Self::JavascriptRendered),
@@ -313,6 +366,39 @@ mod tests {
             SourceLabelRequest::new(SourceLabel::Other, None)
         );
         assert!(SourceLabelRequest::new(SourceLabel::ShopClosed, None).is_ok());
+    }
+
+    #[test]
+    fn should_require_a_terms_disallowed_note_to_quote_the_clause_and_link_the_page() {
+        let request = |note: &str| {
+            SourceLabelRequest::new(
+                SourceLabel::TermsDisallowed,
+                Some(SourceLabelNote::try_from(note.to_owned()).unwrap_or_else(|e| panic!("{e}"))),
+            )
+        };
+        for accepted in [
+            "„Das automatisierte Auslesen von Daten ist untersagt.“ (https://shop.example/agb/)",
+            "\"Scraping, crawlers and bots are prohibited\" https://shop.example/terms",
+            "Clause «toute extraction automatisée est interdite» on https://boutique.example/cgv.",
+        ] {
+            assert!(request(accepted).is_ok(), "{accepted}");
+        }
+        for refused in [
+            "the terms forbid scraping, see https://shop.example/agb/",
+            "„Das automatisierte Auslesen von Daten ist untersagt.“",
+            "„kurz“ https://shop.example/agb/",
+            "„Das automatisierte Auslesen von Daten ist untersagt.“ (/agb/)",
+        ] {
+            assert_eq!(
+                Err(SourceLabelError::TermsDisallowedNeedsClauseAndLink),
+                request(refused),
+                "{refused}"
+            );
+        }
+        assert_eq!(
+            Err(SourceLabelError::TermsDisallowedNeedsClauseAndLink),
+            SourceLabelRequest::new(SourceLabel::TermsDisallowed, None)
+        );
     }
 
     #[test]

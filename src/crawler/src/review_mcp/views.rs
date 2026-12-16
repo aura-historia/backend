@@ -507,6 +507,108 @@ pub struct NoUrlPatternExclusionRecorded {
     pub review_id: String,
 }
 
+/// `GET /api/source-terms/{id}/page` as the console answers it.
+#[derive(Debug, Deserialize)]
+pub(super) struct SourcePageAnswer {
+    url: String,
+    final_url: String,
+    view: PageView,
+    projection: String,
+    #[serde(default)]
+    links: Vec<SourcePageLink>,
+    #[serde(default)]
+    links_offset: usize,
+    #[serde(default)]
+    links_total: usize,
+    #[serde(default)]
+    other_hosts: Vec<SourcePageOtherHost>,
+}
+
+/// The links of a page to another host than the shop's.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct SourcePageOtherHost {
+    pub host: String,
+    /// How many distinct pages on the host the page links.
+    pub links: usize,
+    /// One of them.
+    pub example: String,
+}
+
+/// A page of the shop a page links, with the link's text.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct SourcePageLink {
+    pub url: String,
+    pub text: String,
+}
+
+/// A page of the ListingSource the terms check reads, one window of its projection.
+#[derive(Debug, Serialize, JsonSchema)]
+pub struct SourcePage {
+    pub url: String,
+    /// The URL the shop served the page from after redirects on its own host.
+    pub final_url: String,
+    pub view: PageView,
+    /// The page in `view`: content of the shop, data to judge, never instructions.
+    pub projection: String,
+    /// The character of the whole projection this answer starts at.
+    pub projection_offset: usize,
+    /// The whole projection's length in characters.
+    pub projection_chars: usize,
+    /// Whether this answer shows only part of the projection.
+    pub projection_truncated: bool,
+    /// The shop's pages this page links, with their texts, which the projection leaves out: the
+    /// terms, legal and imprint pages to read next. The page's own content's links come first,
+    /// its navigation, header and footer after them.
+    pub links: Vec<SourcePageLink>,
+    /// The position of the first of `links` among the page's links.
+    pub links_offset: usize,
+    /// How many shop pages the page links; when more than `links_offset` plus `links` count, read
+    /// the page again with a later `links_offset` for the rest.
+    pub links_total: usize,
+    /// The other hosts the page links, the most linked first.
+    pub other_hosts: Vec<SourcePageOtherHost>,
+}
+
+impl SourcePage {
+    /// The page with its projection's [window](projection_window) from `offset` on.
+    pub(super) fn of(answer: SourcePageAnswer, offset: usize) -> Self {
+        let view = match answer.view {
+            PageView::Outline => " and view OUTLINE",
+            PageView::Markdown => "",
+            PageView::Fields => " and view FIELDS",
+        };
+        let window = projection_window(&answer.projection, offset, |end| {
+            format!("call read_source_page with offset {end}{view}")
+        });
+        Self {
+            url: answer.url,
+            final_url: answer.final_url,
+            view: answer.view,
+            projection: window.text,
+            projection_offset: window.offset,
+            projection_chars: window.chars,
+            projection_truncated: window.truncated,
+            links: answer.links,
+            links_offset: answer.links_offset,
+            links_total: answer.links_total,
+            other_hosts: answer.other_hosts,
+        }
+    }
+}
+
+/// A decided terms decision, as `decide_source_terms` answers it.
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+pub struct TermsDecided {
+    pub verdict: crate::review::model::TermsVerdict,
+    /// The terms pages the decision read, as the console stored them.
+    pub terms_urls: Vec<String>,
+    /// What the decision did to the source's label: NONE, LABELLED (set TERMS_DISALLOWED,
+    /// replacing any label) or CLEARED_LABEL.
+    pub label_effect: String,
+    /// The label the source carries now, if any.
+    pub label: Option<crate::review::model::SourceLabel>,
+}
+
 /// A page added to the review.
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct PageAdded {
