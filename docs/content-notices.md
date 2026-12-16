@@ -200,8 +200,8 @@ decision is still recorded.
   owns that selection.
 - **Redress:** every decision email says that a person reviewed the notice and no automated
   means were used, that the notifier can challenge the decision by replying with their reasons
-  for a person to review it again (replies go to `NOTIFICATION_EMAIL_REPLY_TO`), and that they
-  may take legal action before the competent courts.
+  for a person to review it again (replies go to `NOTIFICATION_EMAIL_REPLY_TO`), and that this
+  leaves their right to go to court unaffected.
 - **Wording:** no account links and no advertising, as for the receipt. The
   [approval](../mjml/content-notice/approved) and [rejection](../mjml/content-notice/rejected)
   templates exist in `de`, `en`, `es`, `fr` and `it`; any other language gets English. Their

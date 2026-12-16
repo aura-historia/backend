@@ -1172,35 +1172,35 @@ mod tests {
     const DE_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "automatisierte Mittel wurden nicht eingesetzt",
         reply: "antworten Sie auf diese E-Mail",
-        courts: "zuständigen Gerichten",
+        courts: "Ihr Recht, den Rechtsweg zu beschreiten, bleibt unberührt.",
         reason_label: "BEGRÜNDUNG UNSERER ENTSCHEIDUNG",
         permanence: "nicht erneut aufgeführt",
     };
     const EN_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "no automated means were used",
         reply: "reply to this email",
-        courts: "competent courts",
+        courts: "This does not affect your right to take the matter to court.",
         reason_label: "REASON FOR OUR DECISION",
         permanence: "not be listed again",
     };
     const ES_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "no se han utilizado medios automatizados",
         reply: "responda a este correo electrónico",
-        courts: "tribunales competentes",
+        courts: "Esto no afecta a su derecho a acudir a los tribunales.",
         reason_label: "MOTIVOS DE NUESTRA DECISIÓN",
         permanence: "a publicarse",
     };
     const FR_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "aucun moyen automatisé n’a été utilisé",
         reply: "répondez à cet e-mail",
-        courts: "juridictions compétentes",
+        courts: "Cela n’affecte pas votre droit de saisir la justice.",
         reason_label: "MOTIFS DE NOTRE DÉCISION",
         permanence: "plus référencé",
     };
     const IT_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "non sono stati utilizzati mezzi automatizzati",
         reply: "risponda a questa e-mail",
-        courts: "tribunali competenti",
+        courts: "Resta salvo il suo diritto di rivolgersi all’autorità giudiziaria.",
         reason_label: "MOTIVI DELLA NOSTRA DECISIONE",
         permanence: "più pubblicat",
     };

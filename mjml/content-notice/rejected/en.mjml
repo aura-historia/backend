@@ -45,7 +45,7 @@
         <mj-text><table role="presentation" width="100%" border="0" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:separate;background-color:#FBF8F2;border:1px solid #E5DED4;border-radius:14px;"><tr><td style="padding:20px 22px 0;"><span style="font-family:'Geist Mono', Menlo, Consolas, 'Courier New', monospace;font-size:11px;line-height:1.4;letter-spacing:0.14em;color:#6B5E58;">REASON FOR OUR DECISION</span></td></tr><tr><td style="padding:10px 22px 20px;font-family:Geist, 'Helvetica Neue', Helvetica, Arial, sans-serif;font-size:16px;line-height:1.6;color:#170D0E;white-space:pre-line;word-break:break-word;">{{rejection_reason}}</td></tr></table></mj-text>
         <mj-spacer />
         <mj-text padding="0 0 12px">A person reviewed your notice; no automated means were used.</mj-text>
-        <mj-text>If you disagree with this decision, reply to this email and tell us why; a person will review it again. You can also take legal action before the competent courts.</mj-text>
+        <mj-text>If you disagree with this decision, reply to this email and tell us why; a person will review it again. This does not affect your right to take the matter to court.</mj-text>
         <mj-spacer />
         <mj-text mj-class="footnote">If you did not submit this notice, you can ignore this email.</mj-text>
       </mj-column>
