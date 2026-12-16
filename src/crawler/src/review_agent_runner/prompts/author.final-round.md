@@ -6,7 +6,7 @@ No human takes this review over. NEEDS_HUMAN is not open to you in this round: e
 - The pages or the URL sample cannot be read: BOT_PROTECTION, JAVASCRIPT_RENDERED or LOGIN_REQUIRED, whichever the evidence shows.
 - On a URL_PATTERN review, no shop-wide URL pattern tells the product URLs apart: URL_PATTERN_APPROACH_NOT_APPLICABLE.
 - On a PRODUCT_SCHEMA review, no candidate can work: PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE.
-- The shop shows no product pages at all, which a NO_PATTERN candidate would mean: NOT_AN_ESHOP when the site offers no items for sale, URL_PATTERN_APPROACH_NOT_APPLICABLE otherwise. Never stage NO_PATTERN: no agent may approve it.
+- The shop shows no product pages at all, which a NO_PATTERN candidate would mean: URL_PATTERN_APPROACH_NOT_APPLICABLE. Never stage NO_PATTERN: no agent may approve it.
 - Anything else you cannot resolve: AGENTS_UNRESOLVED, with your position and the reviewer's last one in the note.
 
 When the trail opens with the crawler's SYSTEM HANDED_TO_HUMAN event of reason NON_PRODUCT_PAGE_LOOP, the ListingSource's latest reviews already ruled their pages no product pages, and this review's pages are likely the next of the same kind. Until a narrowing of the URL pattern is under way, the console refuses every rejection of this review and an approval that rules each page that opened it no product page (NON_PRODUCT_LOOP_UNRESOLVED), since either would only close one more round of the loop. So:
@@ -18,4 +18,4 @@ When the trail opens with the crawler's SYSTEM HANDED_TO_HUMAN event of reason N
 
 Never mark the pages and report STAGED or NOTHING_TO_STAGE without one of these: the runner then parks the ListingSource as unresolved without running the reviewer.
 
-If the current candidate already holds, say why in summary and report NOTHING_TO_STAGE: the final-round reviewer judges it once more. The labels other than NOT_AN_ESHOP expire and the agents try the shop again later, so a park is never final. On a URL_PATTERN review whose ListingSource has a live listing-row rule, the console refuses every label while the candidate changes or drops that rule (LISTING_ROWS_NEED_HUMAN): stage a candidate that keeps the rule, or report NOTHING_TO_STAGE and say so in summary; the review is then left to a human.
+If the current candidate already holds, say why in summary and report NOTHING_TO_STAGE: the final-round reviewer judges it once more. The labels open to you here expire and the agents try the shop again later, so a park is never final. On a URL_PATTERN review whose ListingSource has a live listing-row rule, the console refuses every label while the candidate changes or drops that rule (LISTING_ROWS_NEED_HUMAN): stage a candidate that keeps the rule, or report NOTHING_TO_STAGE and say so in summary; the review is then left to a human.

@@ -462,8 +462,7 @@ async fn should_wait_for_no_human_outside_agent_mode() {
 
 /// "Waiting for a human" counts and lists only the reviews of crawled ListingSources, so the tile
 /// and the list it links to agree and a review nobody can act on is not counted (#3006). The
-/// reviews of sources the agents parked, by a label that expires or by an undecided qualification,
-/// form the Parked group instead, with the label and the time of the next retry; a disabled source
+/// reviews of sources the agents parked by a label that expires form the Parked group instead, with the label and the time of the next retry; a disabled source
 /// the agents did not park is in neither.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_count_only_crawled_reviews_as_waiting_for_a_human_and_group_the_parked_ones() {
@@ -472,9 +471,9 @@ async fn should_count_only_crawled_reviews_as_waiting_for_a_human_and_group_the_
     let crawled = source(&pool, "Crawled", "crawled.example.com", true).await;
     let disabled = source(&pool, "Disabled", "disabled.example.com", true).await;
     let parked_label = source(&pool, "Challenged", "challenged.example.com", true).await;
-    let parked_qualification = source(&pool, "Unreachable", "unreachable.example.com", true).await;
+    let parked_unresolved = source(&pool, "Unresolved", "unresolved.example.com", true).await;
     let mut reviews = Vec::new();
-    for listing_source_id in [crawled, disabled, parked_label, parked_qualification] {
+    for listing_source_id in [crawled, disabled, parked_label, parked_unresolved] {
         let review_id = pending_schema_review(&repository, listing_source_id).await;
         repository
             .request_repair(review_id, ReviewActor::AgentReviewer, Some("still wrong"))
@@ -492,10 +491,11 @@ async fn should_count_only_crawled_reviews_as_waiting_for_a_human_and_group_the_
              source_label_retry_at = NOW() + INTERVAL '30 days'",
         ),
         (
-            parked_qualification,
-            "crawl_enabled = FALSE, qualification = 'NEEDS_HUMAN', \
-             qualification_note = 'unreachable', qualified_at = NOW(), \
-             qualified_by = 'AGENT_AUTHOR', qualification_retry_at = NOW() + INTERVAL '60 days'",
+            parked_unresolved,
+            "crawl_enabled = FALSE, source_label = 'AGENTS_UNRESOLVED', \
+             source_label_note = 'author and reviewer disagree on the price', \
+             source_labelled_at = NOW(), source_labelled_by = 'AGENT_AUTHOR', \
+             source_label_retry_at = NOW() + INTERVAL '60 days'",
         ),
     ] {
         sqlx::query(sqlx::AssertSqlSafe(format!(
@@ -546,14 +546,14 @@ async fn should_count_only_crawled_reviews_as_waiting_for_a_human_and_group_the_
             .and_then(|review| review.parked.clone())
             .unwrap_or_else(|| panic!("{review_id} is parked"))
     };
-    assert_eq!(park_of(reviews[2]).label, Some(SourceLabel::BotProtection));
-    assert_eq!(park_of(reviews[3]).label, None);
+    assert_eq!(park_of(reviews[2]).label, SourceLabel::BotProtection);
+    assert_eq!(park_of(reviews[3]).label, SourceLabel::AgentsUnresolved);
     assert!(park_of(reviews[2]).next_retry_at < park_of(reviews[3]).next_retry_at);
     assert_eq!(review_ids(&challenged), vec![reviews[2]]);
     assert_eq!((counts.reviews.parked, counts.sources.parked), (2, 2));
     assert_eq!(
         sorted(&source_ids(&parked_sources)),
-        sorted(&[parked_label, parked_qualification])
+        sorted(&[parked_label, parked_unresolved])
     );
 }
 
@@ -621,40 +621,6 @@ async fn should_read_listing_sources_in_windows_of_the_order_asked_for() {
         "by name regardless of case, each source once"
     );
     assert_eq!(source_ids(&by_reviews)[..2], [echo, charlie]);
-}
-
-/// The attention order keeps the disabled sources of each console group together: those whose
-/// qualification waits for a human, then those that wait for their qualification, then the
-/// others, whatever their pending reviews.
-#[aura_integration_test(services = [POSTGRES], isolated = true)]
-async fn should_rank_disabled_sources_by_their_qualification_for_attention() {
-    let pool = get_postgres_client().await;
-    let repository = CrawlerReviewRepository::new(pool.clone());
-    let disabled = source(&pool, "Out of scope", "out.example.com", false).await;
-    let awaiting = source(&pool, "Awaiting", "awaiting.example.com", false).await;
-    let needs_human = source(&pool, "Unclear", "unclear.example.com", false).await;
-    pending_schema_review(&repository, disabled).await;
-    for (id, set) in [
-        (awaiting, "in_crawl_scope = TRUE"),
-        (
-            needs_human,
-            "in_crawl_scope = TRUE, qualification = 'NEEDS_HUMAN', \
-             qualification_note = 'every page answers a bot challenge', qualified_at = NOW(), \
-             qualified_by = 'AGENT_AUTHOR'",
-        ),
-    ] {
-        sqlx::query(sqlx::AssertSqlSafe(format!(
-            "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
-        )))
-        .bind(id.as_uuid())
-        .execute(&pool)
-        .await
-        .unwrap();
-    }
-
-    let ranked = list_sources(&pool, ListingSourceQuery::default()).await;
-
-    assert_eq!(source_ids(&ranked), vec![needs_human, awaiting, disabled]);
 }
 
 /// The attention order keeps each status the console groups the table by in one run of rows: a
@@ -814,7 +780,7 @@ async fn should_filter_and_search_listing_sources_in_sql() {
         .label_source(
             &labelled,
             ReviewActor::Human,
-            &SourceLabelRequest::new(SourceLabel::NotAnEshop, None).unwrap(),
+            &SourceLabelRequest::new(SourceLabel::ShopClosed, None).unwrap(),
         )
         .await
         .unwrap();
@@ -877,7 +843,7 @@ async fn should_filter_and_search_listing_sources_in_sql() {
             .source_label
             .as_ref()
             .map(|applied| applied.label),
-        Some(SourceLabel::NotAnEshop)
+        Some(SourceLabel::ShopClosed)
     );
     assert_eq!(source_ids(&by_name), vec![stopped]);
     assert_eq!(source_ids(&by_host), vec![failing]);
@@ -1146,8 +1112,8 @@ async fn should_count_the_sources_and_pending_reviews_of_the_first_page() {
             .iter()
             .map(|phase| (phase["total"].clone(), phase["passed"].clone()))
             .collect::<Vec<_>>(),
-        [(4, 3), (3, 0), (0, 0), (0, 0)].map(|(total, passed)| (json!(total), json!(passed))),
-        "the disabled source is out of the scope; the crawl-enabled ones have no crawl root \
+        [(4, 0), (0, 0), (0, 0)].map(|(total, passed)| (json!(total), json!(passed))),
+        "no source has a crawl root, so none is reachable \
          (the funnel's blockers are proven on their own)"
     );
     assert_eq!(
@@ -2017,7 +1983,7 @@ async fn should_filter_listing_sources_by_their_label() {
     source(&pool, "Unlabelled", "plain.example.com", true).await;
     for (listing_source_id, label) in [
         (closed, SourceLabel::ShopClosed),
-        (gallery, SourceLabel::NotAnEshop),
+        (gallery, SourceLabel::LoginRequired),
     ] {
         repository
             .label_source(
@@ -2148,8 +2114,8 @@ async fn should_list_the_held_removals_of_a_listing_source() {
 }
 
 /// Every source is counted at the first phase it fails, under its primary blocker, and every other
-/// blocker that holds for it stays a secondary one: a label, a qualification and a parked crawl of
-/// one cause land in the same phase, a failure while pages still scrape does not block, a parked
+/// blocker that holds for it stays a secondary one: a label and a parked crawl of one cause land in
+/// the same phase, a failure while pages still scrape does not block, a parked
 /// crawl counts as parked on its cause whether or not that cause blocks, and each count is what its
 /// list shows. The page freshness counts the pages of the live sources.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
@@ -2168,36 +2134,26 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         "{matched}, last_crawl_outcome = 'NEEDS_OPERATOR', last_crawl_error_kind = 'ConnectError', \
          crawl_failure_count = 5"
     );
-    /// (name, crawl-enabled, qualification, columns, product URLs scraped this long ago, schema)
-    type Seed<'a> = (
-        &'a str,
-        bool,
-        Option<&'a str>,
-        String,
-        Vec<Option<&'a str>>,
-        bool,
-    );
+    /// (name, crawl-enabled, columns, product URLs scraped this long ago, schema)
+    type Seed<'a> = (&'a str, bool, String, Vec<Option<&'a str>>, bool);
     let sources: Vec<Seed> = vec![
         (
             "Live",
             true,
-            Some("QUALIFIED"),
             matched.to_owned(),
             vec![Some("1 hour"), Some("2 days"), Some("5 days"), None],
             true,
         ),
         (
-            "Backfill",
+            "Also live",
             true,
-            None,
-            format!("{matched}, qualification_backfill = TRUE"),
+            matched.to_owned(),
             vec![Some("1 hour")],
             true,
         ),
         (
             "Rate limited",
             true,
-            Some("QUALIFIED"),
             format!("{matched}, crawl_rate_limited_until = NOW() + INTERVAL '1 hour'"),
             vec![Some("1 hour")],
             true,
@@ -2205,23 +2161,14 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         (
             "Parked scraping",
             true,
-            Some("QUALIFIED"),
             parked_connect.clone(),
             vec![Some("1 hour")],
             true,
         ),
-        (
-            "Parked",
-            true,
-            Some("QUALIFIED"),
-            parked_connect,
-            vec![Some("5 days")],
-            true,
-        ),
+        ("Parked", true, parked_connect, vec![Some("5 days")], true),
         (
             "Timing out",
             true,
-            Some("QUALIFIED"),
             format!("{matched}, scrape_failure_streak = 2, last_scrape_error_kind = 'TIMEOUT'"),
             vec![Some("5 days")],
             true,
@@ -2229,23 +2176,14 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         (
             "Lapsed",
             true,
-            Some("QUALIFIED"),
             matched.to_owned(),
             vec![Some("5 days")],
             true,
         ),
-        (
-            "No schema",
-            true,
-            Some("QUALIFIED"),
-            matched.to_owned(),
-            vec![None],
-            false,
-        ),
+        ("No schema", true, matched.to_owned(), vec![None], false),
         (
             "No pattern",
             true,
-            Some("QUALIFIED"),
             "in_crawl_scope = TRUE".to_owned(),
             vec![],
             false,
@@ -2253,7 +2191,6 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         (
             "Javascript",
             false,
-            Some("QUALIFIED"),
             labelled("JAVASCRIPT_RENDERED"),
             vec![],
             false,
@@ -2261,15 +2198,14 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         (
             "Bot",
             false,
-            Some("QUALIFIED"),
             labelled("BOT_PROTECTION"),
             vec![Some("1 hour")],
             false,
         ),
+        ("Closed", false, labelled("SHOP_CLOSED"), vec![], false),
         (
             "Starting",
             false,
-            Some("QUALIFIED"),
             "in_crawl_scope = TRUE".to_owned(),
             vec![],
             false,
@@ -2277,55 +2213,14 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         (
             "Rootless",
             true,
-            Some("QUALIFIED"),
             "crawl_root_url = NULL, crawl_host = NULL".to_owned(),
             vec![],
             false,
         ),
-        (
-            "Off",
-            false,
-            Some("QUALIFIED"),
-            String::new(),
-            vec![],
-            false,
-        ),
-        (
-            "Contradicting",
-            false,
-            Some("QUALIFIED"),
-            labelled("NOT_AN_ESHOP"),
-            vec![],
-            false,
-        ),
-        (
-            "Disqualified",
-            false,
-            Some("DISQUALIFIED"),
-            labelled("NOT_AN_ANTIQUE_SHOP"),
-            vec![],
-            false,
-        ),
-        (
-            "Unsure",
-            false,
-            Some("NEEDS_HUMAN"),
-            "in_crawl_scope = TRUE".to_owned(),
-            vec![],
-            false,
-        ),
-        (
-            "Waiting",
-            false,
-            None,
-            "in_crawl_scope = TRUE".to_owned(),
-            vec![],
-            false,
-        ),
-        ("Outside", false, None, String::new(), vec![], false),
+        ("Off", false, String::new(), vec![], false),
     ];
     let mut ids = std::collections::HashMap::new();
-    for (name, enabled, qualification, set, scraped, schema) in &sources {
+    for (name, enabled, set, scraped, schema) in &sources {
         let host = format!("{}.example.com", name.to_lowercase().replace(' ', "-"));
         let id = source(&pool, name, &host, *enabled).await;
         ids.insert(*name, id);
@@ -2334,19 +2229,6 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
                 "UPDATE listing_sources SET {set} WHERE listing_source_id = $1"
             )))
             .bind(id.as_uuid())
-            .execute(&pool)
-            .await
-            .unwrap();
-        }
-        if let Some(qualification) = qualification {
-            sqlx::query(
-                "UPDATE listing_sources
-                 SET qualification = $2, qualification_note = 'checked', qualified_at = NOW(),
-                     qualified_by = 'HUMAN'
-                 WHERE listing_source_id = $1",
-            )
-            .bind(id.as_uuid())
-            .bind(qualification)
             .execute(&pool)
             .await
             .unwrap();
@@ -2400,29 +2282,15 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
     assert_eq!(
         totals,
         vec![
-            (SourcePhase::AntiqueShop, 19, 14),
-            (SourcePhase::Reachable, 14, 9),
+            (SourcePhase::Reachable, 15, 9),
             (SourcePhase::Extractable, 9, 6),
             (SourcePhase::Live, 6, 4),
-        ],
-        "the backfill source is crawled before its qualification, so it passes the first phase"
+        ]
     );
     assert_eq!(
         phase_blockers(0),
         vec![
-            (SourceBlocker::Disqualified, 1, 1, 0),
-            (SourceBlocker::NotAnEshop, 1, 1, 0),
-            (SourceBlocker::NotAnAntiqueShop, 0, 1, 0),
-            (SourceBlocker::QualificationUndecided, 1, 1, 0),
-            (SourceBlocker::AwaitingQualification, 1, 1, 0),
-            (SourceBlocker::OutOfScope, 1, 1, 0),
-        ],
-        "a disqualified source counts as disqualified, its label as a secondary blocker; a \
-         qualified source with a disqualifying label counts under the label"
-    );
-    assert_eq!(
-        phase_blockers(1),
-        vec![
+            (SourceBlocker::ShopClosed, 1, 1, 0),
             (SourceBlocker::BotProtection, 1, 1, 0),
             (SourceBlocker::NotConnecting, 1, 2, 2),
             (SourceBlocker::NoCrawlRoot, 1, 1, 0),
@@ -2433,7 +2301,7 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
          and both sources count as parked on it"
     );
     assert_eq!(
-        phase_blockers(2),
+        phase_blockers(1),
         vec![
             (SourceBlocker::JavascriptRendered, 1, 1, 0),
             (SourceBlocker::NoUrlPattern, 1, 2, 0),
@@ -2442,7 +2310,7 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
         "the rootless source is crawl-enabled without a pattern or a schema"
     );
     assert_eq!(
-        phase_blockers(3),
+        phase_blockers(2),
         vec![
             (SourceBlocker::ScrapesTimeOut, 1, 1, 0),
             (SourceBlocker::RateLimited, 0, 1, 0),
@@ -2528,7 +2396,7 @@ async fn should_count_each_source_at_its_primary_blocker_as_its_lists_show_it() 
     .await;
     assert_eq!(
         source_ids(&live),
-        ["Backfill", "Live", "Parked scraping", "Rate limited"].map(|name| ids[name])
+        ["Also live", "Live", "Parked scraping", "Rate limited"].map(|name| ids[name])
     );
     let rows = listed(ListingSourceQuery::default()).await;
     let row = |name: &str| {
@@ -2589,8 +2457,7 @@ async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
         sqlx::query(
             "UPDATE listing_sources
              SET in_crawl_scope = TRUE, url_pattern = '/item/', url_pattern_state = 'MATCHED',
-                 url_pattern_matching = 'FULL_URL_SEARCH', qualification = 'QUALIFIED',
-                 qualification_note = 'checked', qualified_at = NOW(), qualified_by = 'HUMAN'
+                 url_pattern_matching = 'FULL_URL_SEARCH'
              WHERE listing_source_id = $1",
         )
         .bind(id.as_uuid())

@@ -557,8 +557,8 @@ async fn refuse_approval_of_own_change(
 /// their review's row lock.
 const AGENT_DECISION_LOCK: i64 = 0x2533_0001;
 
-/// The review agents' approvals, rejections, final rounds started and qualifications within the
-/// last hour, as the review event trail and the qualification history record them, oldest first: for each, how many
+/// The review agents' approvals, rejections and final rounds started within the last hour, as the
+/// review event trail records them, oldest first: for each, how many
 /// seconds it stays within that hour. Reading them from the stores holds the cap across restarts.
 /// The review events' bound by the statement's start time, which the bound by the clock implies,
 /// only lets their indexes read the last hour: the clock is volatile and so no index condition.
@@ -570,11 +570,7 @@ async fn agent_decisions_of_the_last_hour(
          FROM (SELECT created AS decided FROM crawler_review_events \
                WHERE actor = ANY($1) AND action = ANY($2) \
                  AND created > statement_timestamp() - INTERVAL '1 hour' \
-                 AND created > clock_timestamp() - INTERVAL '1 hour' \
-               UNION ALL \
-               SELECT occurred_at FROM listing_source_qualification_events \
-               WHERE actor = ANY($1) AND qualification IS NOT NULL \
-                 AND occurred_at > clock_timestamp() - INTERVAL '1 hour') decisions \
+                 AND created > clock_timestamp() - INTERVAL '1 hour') decisions \
          ORDER BY decided",
     )
     .bind(ReviewActor::AGENTS.map(ReviewActor::as_str))
@@ -587,8 +583,8 @@ async fn agent_decisions_of_the_last_hour(
     .await
 }
 
-/// Refuses a review agent's verdict or qualification once the agents made `limit` approvals,
-/// rejections and qualifications within the last hour.
+/// Refuses a review agent's verdict once the agents made `limit` approvals, rejections and final
+/// rounds started within the last hour.
 pub(super) async fn check_agent_decision_rate(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     limit: NonZeroU32,
@@ -604,17 +600,6 @@ pub(super) async fn check_agent_decision_rate(
             limit: limit.get(),
             retry_after,
         }),
-    }
-}
-
-impl CrawlerReviewRepository {
-    /// How many more approvals, rejections and qualifications the review agents may make now
-    /// before their hourly cap refuses one, for the runner to start no more qualifiers than can
-    /// decide. A snapshot: a decision made after it can still be refused.
-    pub async fn agent_decisions_left(&self) -> Result<u32, ReviewRepositoryError> {
-        let made = agent_decisions_of_the_last_hour(&self.pool).await?.len();
-        let limit = self.agent_decisions.limits().max_decisions_per_hour.get();
-        Ok(limit.saturating_sub(u32::try_from(made).unwrap_or(u32::MAX)))
     }
 }
 

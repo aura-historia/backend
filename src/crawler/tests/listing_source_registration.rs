@@ -12,7 +12,7 @@ use crawler::service::crawl_scope::{CrawlScope, PostgresCrawlScope};
 use crawler::service::listing_source_registration::{
     ListingSourceRegistrationRepository, ListingSourceRegistrationRepositoryImpl,
     ListingSourceRegistrationService, ListingSourceRegistrationSource, ListingSourceSyncError,
-    QualificationGate, RegisteredListingSource, ScopedListingSource,
+    RegisteredListingSource, ScopedListingSource,
 };
 use crawler::spider::candidate_service::{SpiderCandidateService, SpiderCandidateServiceImpl};
 use crawler::spider::classification::product_url_pattern::ProductUrlPattern;
@@ -108,27 +108,10 @@ fn moved_to_new_home() -> DetectedDomainMove {
     .unwrap()
 }
 
-/// Syncs `scope` under the qualification gate, as `agent` mode runs.
-async fn sync_gated(pool: &PgPool, scope: Vec<RegisteredListingSource>) {
-    ListingSourceRegistrationService::new(
-        Box::new(FixedScope(scope)),
-        Box::new(ListingSourceRegistrationRepositoryImpl::new(
-            pool.clone(),
-            QualificationGate::Required,
-        )),
-    )
-    .sync()
-    .await
-    .unwrap_or_else(|error| panic!("sync the scope: {error}"));
-}
-
 async fn sync(pool: &PgPool, scope: Vec<RegisteredListingSource>) {
     ListingSourceRegistrationService::new(
         Box::new(FixedScope(scope)),
-        Box::new(ListingSourceRegistrationRepositoryImpl::new(
-            pool.clone(),
-            QualificationGate::Off,
-        )),
+        Box::new(ListingSourceRegistrationRepositoryImpl::new(pool.clone())),
     )
     .sync()
     .await
@@ -348,8 +331,8 @@ async fn should_move_the_crawl_root_and_reset_crawl_state_when_the_presentation_
 /// presentation URL an operator pointed at that domain: its crawl root moves, and its stored URLs on
 /// the former host are carried over to the same pages on the new host with their captured
 /// identity and without their page hash, while a page the spider already stored on the new host keeps its row and the former
-/// one stays. Its qualification stands, its paused scraping resumes and a URL pattern naming the
-/// former host names the new one.
+/// one stays. Its paused scraping resumes and a URL pattern naming the former host names the new
+/// one.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_new_host() {
     let pool = get_postgres_client().await;
@@ -364,9 +347,7 @@ async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_
     .await;
     sqlx::query(
         "UPDATE listing_sources \
-         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
-             qualified_by = 'HUMAN', \
-             url_pattern = '^https://www\\.old\\-home\\.example/item\\?id=', \
+         SET url_pattern = '^https://www\\.old\\-home\\.example/item\\?id=', \
              url_pattern_state = 'MATCHED', url_pattern_matching = 'FULL_URL_SEARCH', \
              scrape_failure_streak = 1, last_scrape_error_kind = 'REDIRECT_OFF_HOST_BURST', \
              next_scrape_at = NOW() + INTERVAL '6 hours', scrape_failing_since = NOW() \
@@ -403,7 +384,7 @@ async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_
             .unwrap()
     );
 
-    sync_gated(
+    sync(
         &pool,
         vec![registered(
             listing_source_id,
@@ -457,20 +438,16 @@ async fn should_carry_a_moved_shops_urls_over_when_an_operator_points_it_at_the_
             ),
         ]
     );
-    let (qualification, enabled, circuit, state): (Option<String>, bool, Option<String>, String) =
-        sqlx::query_as(
-            "SELECT s.qualification, s.crawl_enabled, s.last_scrape_error_kind, m.state \
-             FROM listing_sources s JOIN listing_source_domain_moves m USING (listing_source_id) \
-             WHERE listing_source_id = $1",
-        )
-        .bind(listing_source_id.as_uuid())
-        .fetch_one(&pool)
-        .await
-        .unwrap();
-    assert_eq!(
-        (qualification.as_deref(), enabled, circuit, state.as_str()),
-        (Some("QUALIFIED"), true, None, "APPLIED")
-    );
+    let (enabled, circuit, state): (bool, Option<String>, String) = sqlx::query_as(
+        "SELECT s.crawl_enabled, s.last_scrape_error_kind, m.state \
+         FROM listing_sources s JOIN listing_source_domain_moves m USING (listing_source_id) \
+         WHERE listing_source_id = $1",
+    )
+    .bind(listing_source_id.as_uuid())
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!((enabled, circuit, state.as_str()), (true, None, "APPLIED"));
 }
 
 /// A domain move carries the URLs onto the spelling of the root the operator gave, here the bare
@@ -488,16 +465,6 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
         )],
     )
     .await;
-    sqlx::query(
-        "UPDATE listing_sources \
-         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
-             qualified_by = 'HUMAN' \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
     sqlx::query(
         "INSERT INTO listing_source_urls \
              (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
@@ -546,7 +513,7 @@ async fn should_carry_urls_and_review_pages_and_samples_onto_the_spelling_of_the
             .unwrap()
     );
 
-    sync_gated(
+    sync(
         &pool,
         vec![registered(
             listing_source_id,
@@ -797,8 +764,7 @@ async fn should_carry_nothing_over_for_a_move_only_suspected() {
 }
 
 /// A crawl root an operator moves to another host than the one the detected move leads to is an
-/// ordinary root move: nothing is carried over, the qualification is cleared and the candidate
-/// stays for the host the pages redirect to.
+/// ordinary root move: nothing is carried over and the candidate stays for the host the pages redirect to.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
     let pool = get_postgres_client().await;
@@ -811,16 +777,6 @@ async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
         )],
     )
     .await;
-    sqlx::query(
-        "UPDATE listing_sources \
-         SET qualification = 'QUALIFIED', qualification_note = 'a shop', qualified_at = NOW(), \
-             qualified_by = 'HUMAN' \
-         WHERE listing_source_id = $1",
-    )
-    .bind(listing_source_id.as_uuid())
-    .execute(&pool)
-    .await
-    .unwrap();
     sqlx::query(
         "INSERT INTO listing_source_urls \
              (listing_source_id, url, raw_source_record_key, url_class, last_source_listing_id) \
@@ -836,7 +792,7 @@ async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
             .unwrap()
     );
 
-    sync_gated(
+    sync(
         &pool,
         vec![registered(
             listing_source_id,
@@ -845,8 +801,8 @@ async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
     )
     .await;
 
-    let (url, qualification, state): (String, Option<String>, String) = sqlx::query_as(
-        "SELECT u.url, s.qualification, m.state \
+    let (url, state): (String, String) = sqlx::query_as(
+        "SELECT u.url, m.state \
          FROM listing_source_urls u \
          JOIN listing_sources s USING (listing_source_id) \
          JOIN listing_source_domain_moves m USING (listing_source_id) \
@@ -857,8 +813,8 @@ async fn should_carry_nothing_over_to_a_host_no_detected_move_leads_to() {
     .await
     .unwrap();
     assert_eq!(
-        (url.as_str(), qualification, state.as_str()),
-        ("https://www.old-home.example/item?id=1", None, "CANDIDATE")
+        (url.as_str(), state.as_str()),
+        ("https://www.old-home.example/item?id=1", "CANDIDATE")
     );
 }
 
@@ -902,10 +858,10 @@ async fn should_keep_a_labelled_source_disabled_until_its_label_is_cleared() {
     sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
     crawl_once(&pool, listing_source_id, root).await;
     let reviews = CrawlerReviewRepository::new(pool.clone());
-    let not_an_eshop = SourceLabelRequest::new(SourceLabel::NotAnEshop, None).unwrap();
+    let shop_closed = SourceLabelRequest::new(SourceLabel::ShopClosed, None).unwrap();
 
     reviews
-        .label_source(&listing_source_id, ReviewActor::Human, &not_an_eshop)
+        .label_source(&listing_source_id, ReviewActor::Human, &shop_closed)
         .await
         .unwrap();
     sync(&pool, vec![registered(listing_source_id, Some(root))]).await;
@@ -952,9 +908,9 @@ async fn should_start_a_new_unproductive_truncation_streak_when_a_label_is_clear
     .await
     .unwrap();
     let reviews = CrawlerReviewRepository::new(pool.clone());
-    let not_an_eshop = SourceLabelRequest::new(SourceLabel::NotAnEshop, None).unwrap();
+    let shop_closed = SourceLabelRequest::new(SourceLabel::ShopClosed, None).unwrap();
     reviews
-        .label_source(&listing_source_id, ReviewActor::Human, &not_an_eshop)
+        .label_source(&listing_source_id, ReviewActor::Human, &shop_closed)
         .await
         .unwrap();
 
@@ -986,8 +942,7 @@ async fn crawl_enabled(pool: &PgPool, listing_source_id: ListingSourceId) -> boo
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_apply_a_snapshot_that_swaps_crawl_hosts_between_sources() {
     let pool = get_postgres_client().await;
-    let repository =
-        ListingSourceRegistrationRepositoryImpl::new(pool.clone(), QualificationGate::Off);
+    let repository = ListingSourceRegistrationRepositoryImpl::new(pool.clone());
     let first = ListingSourceId::new();
     let second = ListingSourceId::new();
     let leaving = ListingSourceId::new();
@@ -1021,8 +976,7 @@ async fn should_apply_a_snapshot_that_swaps_crawl_hosts_between_sources() {
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_refuse_a_second_crawl_enabled_source_on_one_crawl_host() {
     let pool = get_postgres_client().await;
-    let repository =
-        ListingSourceRegistrationRepositoryImpl::new(pool.clone(), QualificationGate::Off);
+    let repository = ListingSourceRegistrationRepositoryImpl::new(pool.clone());
 
     let refused = repository
         .apply_snapshot(&[
@@ -1092,8 +1046,7 @@ async fn should_default_ad_hoc_listing_sources_to_crawl_disabled() {
 async fn should_roll_back_snapshot_when_final_disable_update_fails_and_retry_after_trigger_removal()
 {
     let pool = get_postgres_client().await;
-    let repository =
-        ListingSourceRegistrationRepositoryImpl::new(pool.clone(), QualificationGate::Off);
+    let repository = ListingSourceRegistrationRepositoryImpl::new(pool.clone());
     let kept = ListingSourceId::new();
     let removed = ListingSourceId::new();
     sqlx::query(
@@ -1201,9 +1154,7 @@ async fn should_admit_to_the_raw_capture_scope_exactly_the_sources_the_latest_re
         ListingSourceId::new(),
     );
     let scope = PostgresCrawlScope::new(pool.clone());
-    // Under the gate neither source is qualified, so neither is crawled yet; a qualification
-    // pause is not a scope change, and pages already scraped still count.
-    sync_gated(
+    sync(
         &pool,
         vec![
             registered(kept, Some("https://kept-shop.example/")),
@@ -1211,6 +1162,24 @@ async fn should_admit_to_the_raw_capture_scope_exactly_the_sources_the_latest_re
         ],
     )
     .await;
+    // A label holds back crawling, not the scope: pages already scraped still count.
+    CrawlerReviewRepository::new(pool.clone())
+        .label_source(
+            &kept,
+            ReviewActor::Human,
+            &SourceLabelRequest::new(SourceLabel::ShopClosed, None).unwrap(),
+        )
+        .await
+        .unwrap();
+    sync(
+        &pool,
+        vec![
+            registered(kept, Some("https://kept-shop.example/")),
+            registered(withdrawn, Some("https://withdrawn-shop.example/")),
+        ],
+    )
+    .await;
+    assert!(!crawl_enabled(&pool, kept).await);
 
     let admitted = scope
         .in_scope(&[kept, withdrawn, unknown])
@@ -1219,7 +1188,7 @@ async fn should_admit_to_the_raw_capture_scope_exactly_the_sources_the_latest_re
     assert_eq!(HashSet::from([kept, withdrawn]), admitted);
 
     // The next refresh no longer reports the withdrawn source.
-    sync_gated(
+    sync(
         &pool,
         vec![registered(kept, Some("https://kept-shop.example/"))],
     )

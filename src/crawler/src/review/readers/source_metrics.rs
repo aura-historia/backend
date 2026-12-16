@@ -155,7 +155,7 @@ impl ListingSourceOverviewReader {
     }
 }
 
-/// The four phases [`source_metrics_sql`] counted: each phase's total is what the earlier ones
+/// The three phases [`source_metrics_sql`] counted: each phase's total is what the earlier ones
 /// passed, and its blockers' primary counts are what it blocks.
 fn source_funnel(row: &PgRow) -> Result<SourceFunnel, sqlx::Error> {
     let total: i64 = row.try_get("sources_total")?;
@@ -176,13 +176,17 @@ fn source_funnel(row: &PgRow) -> Result<SourceFunnel, sqlx::Error> {
         });
         reached -= blocked;
     }
-    let phases: [PhaseCounts; 4] = phases
+    let extractable = phases
+        .iter()
+        .find(|counts| counts.phase == SourcePhase::Extractable)
+        .map_or(0, |counts| counts.total);
+    let phases: [PhaseCounts; 3] = phases
         .try_into()
-        .map_err(|_| sqlx::Error::Decode("the funnel has four phases".into()))?;
+        .map_err(|_| sqlx::Error::Decode("the funnel has three phases".into()))?;
     Ok(SourceFunnel {
         total,
         approach: ApproachQuality {
-            sources: phases[2].total,
+            sources: extractable,
             url_pattern_found: row.try_get("approach_url_pattern_found")?,
             full_url_search: row.try_get("approach_full_url_search")?,
             product_schema_found: row.try_get("approach_product_schema_found")?,
@@ -257,8 +261,7 @@ fn source_metrics_sql(url_totals: UrlTotals) -> String {
                 COUNT(*) FILTER (WHERE crawl_enabled AND identity_conflict_urls > 0)
                     AS identity_conflicts,
                 COUNT(*) FILTER (WHERE source_label IS NOT NULL) AS labelled,
-                COUNT(*) FILTER (WHERE source_label_retry_at IS NOT NULL
-                                    OR qualification_retry_at IS NOT NULL) AS parked,
+                COUNT(*) FILTER (WHERE source_label_retry_at IS NOT NULL) AS parked,
                 COUNT(*) FILTER (WHERE stale) AS stale,
                 COUNT(*) FILTER (WHERE crawl_enabled AND crawl_rate_limited_until > NOW())
                     AS rate_limited,

@@ -121,12 +121,12 @@ fn is_mutation_method(method: &str) -> bool {
     matches!(method, "POST" | "PUT" | "PATCH" | "DELETE")
 }
 
-/// The review routes the agent tokens may mutate: reviews and their pages and the qualification
-/// of a queued ListingSource, not ListingSource routes or sessions.
+/// The review routes the agent tokens may mutate: reviews and their pages and the retry of the
+/// sources they parked, not ListingSource routes or sessions.
 fn is_review_route(path: &str) -> bool {
     path.starts_with("/api/reviews/")
         || path.starts_with("/api/review-pages/")
-        || path.starts_with("/api/source-qualifications/")
+        || path == crate::review::server::RETRY_PARKED
 }
 
 /// The live previews, of any URL (`/api/live-inspect`, `/api/live-html`) and of a review page
@@ -299,18 +299,13 @@ mod tests {
         Some(REVIEW_TOKEN),
         Some(ReviewActor::Human)
     )]
-    #[case::author_token_qualifies_a_queued_source(
-        "POST /api/source-qualifications/ls_1",
-        Some(AUTHOR_TOKEN),
-        Some(ReviewActor::AgentAuthor)
-    )]
     #[case::author_token_retries_expired_parks(
-        "POST /api/source-qualifications/retry-parked",
+        "POST /api/parked-sources/retry",
         Some(AUTHOR_TOKEN),
         Some(ReviewActor::AgentAuthor)
     )]
-    #[case::author_token_overrides_no_qualification(
-        "PUT /api/listing-sources/ls_1/qualification",
+    #[case::author_token_mutates_no_other_parked_source_route(
+        "POST /api/parked-sources/retry/now",
         Some(AUTHOR_TOKEN),
         None
     )]

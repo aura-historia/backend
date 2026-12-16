@@ -1,14 +1,12 @@
 //! The label of a ListingSource the crawler should not crawl, and its removal
 //! (`docs/crawler/README.md#listingsource-scope`). A human labels any source; in `agent` mode the
 //! author agent labels the source of the pending review it works. Labelling switches crawling off;
-//! the scope sync keeps it off while the label stands. Only a human clears a label, which also
-//! qualifies the source (`docs/crawler/README.md#listingsource-qualification`). Every label
-//! set or cleared appends one entry to the source's history in the same transaction, so a relabel
+//! the scope sync keeps it off while the label stands. Only a human clears a label, and the agents
+//! their own expired parks. Every label set or cleared appends one entry to the source's history in the same transaction, so a relabel
 //! never loses the label and note it replaces.
 
 use super::repair_rounds::{human_required, rounds_under_lock};
 use super::review_log::{ReviewLogEntry, log_committed_source};
-use super::source_qualification::qualify_after_label_clear;
 use super::verdicts::lock_live_url_pattern;
 use super::{CrawlerReviewRepository, ReviewRepositoryError, listing_source_id_from_uuid};
 use crate::CrawlerReviewId;
@@ -18,8 +16,8 @@ use crate::review::model::{
     ARTIFACT_URL_PATTERN, STATUS_PENDING_REVIEW, UrlPatternReviewCandidate,
 };
 use crate::review::model::{
-    AppliedSourceLabel, ParkSchedule, Qualification, ReviewActor, SourceLabel,
-    SourceLabelEventKind, SourceLabelNote, SourceLabelRequest,
+    AppliedSourceLabel, ParkSchedule, ReviewActor, SourceLabel, SourceLabelEventKind,
+    SourceLabelNote, SourceLabelRequest,
 };
 use listing_source_core::ListingSourceId;
 use serde::Deserialize;
@@ -125,8 +123,7 @@ impl CrawlerReviewRepository {
     /// Removes the label and the crawl failure state the labelled shop left, so the source starts
     /// a new failure streak and is due at once when the next scope refresh enables it again. It
     /// does not enable crawling itself, and keeps `last_crawled`, the frontier, URLs and schemas.
-    /// The clear qualifies the source, so it does not wait for a qualification again. Clearing a
-    /// source without a label changes nothing and succeeds.
+    /// Clearing a source without a label changes nothing and succeeds.
     pub async fn clear_source_label(
         &self,
         listing_source_id: &ListingSourceId,
@@ -134,28 +131,12 @@ impl CrawlerReviewRepository {
     ) -> Result<(), ReviewRepositoryError> {
         let mut transaction = self.pool.begin().await?;
         let cleared = clear_label(&mut transaction, listing_source_id, actor).await?;
-        if let Some(label) = cleared {
-            qualify_after_label_clear(
-                &mut transaction,
-                listing_source_id,
-                actor,
-                label,
-                self.agent_decisions.park_schedule(),
-            )
-            .await?;
-        }
         transaction.commit().await?;
         if cleared.is_some() {
             log_committed_source(
                 &self.pool,
                 listing_source_id,
                 ReviewLogEntry::source_label_cleared(actor),
-            )
-            .await;
-            log_committed_source(
-                &self.pool,
-                listing_source_id,
-                ReviewLogEntry::source_qualified(actor, Qualification::Qualified, None),
             )
             .await;
         }
@@ -290,8 +271,7 @@ pub(super) async fn clear_label(
 }
 
 /// Locks the ListingSource's row and answers whether a human set the label it carries, which only
-/// a human replaces outside the qualification backfill; a ListingSource that does not exist is
-/// refused.
+/// a human replaces; a ListingSource that does not exist is refused.
 async fn labelled_by_human(
     transaction: &mut Transaction<'_, Postgres>,
     listing_source_id: &ListingSourceId,

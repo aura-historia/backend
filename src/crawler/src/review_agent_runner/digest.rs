@@ -125,8 +125,6 @@ pub struct Digest {
     context_use: ContextUseSummary,
     reports: Vec<ProcessRecord>,
     rolling: RollingCost,
-    /// The qualification pass's section, which its own ledger feeds; empty without one.
-    qualifications: String,
     /// The classification pass's section, which its own ledger feeds; empty without one.
     classifications: String,
     /// The final rounds, parks and retries, which the parking ledger feeds; empty without it.
@@ -207,7 +205,6 @@ impl Digest {
             schema_wait,
             decisions,
             events_truncated: events.truncated,
-            qualifications: String::new(),
             classifications: String::new(),
             parking: String::new(),
             refusals_by_check: BTreeMap::new(),
@@ -297,13 +294,12 @@ impl Digest {
         self.context_use.write_markdown(&mut out);
         self.write_reports(&mut out);
         out.push_str(&self.classifications);
-        out.push_str(&self.qualifications);
         out.push_str(&self.parking);
         self.write_rolling_cost(&mut out);
         out
     }
 
-    /// The digest with the classification pass's Markdown `section` before the qualifications.
+    /// The digest with the classification pass's Markdown `section` before the parking section.
     pub fn with_classifications(self, section: String) -> Self {
         Self {
             classifications: section,
@@ -311,15 +307,7 @@ impl Digest {
         }
     }
 
-    /// The digest with the qualification pass's Markdown `section` before its usage.
-    pub fn with_qualifications(self, section: String) -> Self {
-        Self {
-            qualifications: section,
-            ..self
-        }
-    }
-
-    /// The digest with the final rounds' and parks' Markdown `section` after the qualifications.
+    /// The digest with the final rounds' and parks' Markdown `section` before its usage.
     pub fn with_parking(self, section: String) -> Self {
         Self {
             parking: section,
@@ -661,7 +649,6 @@ fn role_name(role: ProcessRole) -> &'static str {
     match role {
         ProcessRole::Author => "author",
         ProcessRole::Reviewer => "reviewer",
-        ProcessRole::Qualifier => "qualifier",
     }
 }
 

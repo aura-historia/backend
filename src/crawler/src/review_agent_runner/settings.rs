@@ -59,8 +59,8 @@ const CLASSIFIER_DEFAULTS: RoleDefaults = RoleDefaults {
     max_turns: NonZeroU32::new(15).unwrap(),
 };
 /// The model and effort of the agents' final round, author and reviewer alike: the strongest model
-/// at `high` effort, since a final round runs only on a review or qualification the regular rounds
-/// could not finish and the source is parked after it.
+/// at `high` effort, since a final round runs only on a review the regular rounds could not
+/// finish and the source is parked after it.
 const FINAL_ROUND_DEFAULTS: RoleDefaults = RoleDefaults {
     model: "claude-opus-5-5",
     effort: ClaudeEffort::High,
@@ -71,7 +71,7 @@ const FINAL_ROUND_DEFAULTS: RoleDefaults = RoleDefaults {
 pub const FINAL_ROUND_SETTINGS_NAME: &str = "final_round";
 pub const MAX_FINAL_ROUNDS_PER_DAY_ENV: &str =
     "CRAWLER_REVIEW_AGENT_RUNNER_MAX_FINAL_ROUNDS_PER_DAY";
-/// Final rounds, of reviews and qualifications together, the runner starts within a rolling day,
+/// Final rounds the runner starts within a rolling day,
 /// so a backlog of reviews the agents stopped on cannot spend the login's allowance at once.
 const DEFAULT_MAX_FINAL_ROUNDS_PER_DAY: NonZeroU32 = NonZeroU32::new(30).unwrap();
 /// The name the page classifier's settings carry, `CRAWLER_REVIEW_AGENT_CLASSIFIER_<SETTING>`. The
@@ -171,8 +171,7 @@ pub struct RunnerSettings {
 impl RunnerSettings {
     pub fn role(&self, role: AgentRole) -> &AgentProcessSettings {
         match role {
-            // The qualifier is the author agent with the qualification tools.
-            AgentRole::Author | AgentRole::Qualifier => &self.author,
+            AgentRole::Author => &self.author,
             AgentRole::Reviewer => &self.reviewer,
         }
     }
@@ -180,7 +179,7 @@ impl RunnerSettings {
     /// The model of `role` on a URL-pattern review in place of the role's model, if any.
     pub fn url_pattern_model(&self, role: AgentRole) -> Option<&str> {
         match role {
-            AgentRole::Author | AgentRole::Qualifier => self.author_url_pattern_model.as_deref(),
+            AgentRole::Author => self.author_url_pattern_model.as_deref(),
             AgentRole::Reviewer => self.reviewer_url_pattern_model.as_deref(),
         }
     }
@@ -409,7 +408,7 @@ impl<F: Fn(&str) -> Option<String>> Reader<'_, F> {
     /// [`REVIEWER_URL_PATTERN_MODEL_ENV`], `None` when the role's setting names none.
     fn url_pattern_model(&self, role: AgentRole) -> Result<Option<String>, RunnerSettingsError> {
         self.model(match role {
-            AgentRole::Author | AgentRole::Qualifier => AUTHOR_URL_PATTERN_MODEL_ENV,
+            AgentRole::Author => AUTHOR_URL_PATTERN_MODEL_ENV,
             AgentRole::Reviewer => REVIEWER_URL_PATTERN_MODEL_ENV,
         })
     }
@@ -781,7 +780,7 @@ mod tests {
         );
     }
 
-    /// A final-round process of either role, a qualifier's included, runs on the final round's
+    /// A final-round process of either role runs on the final round's
     /// model and effort, whatever the role's or the URL-pattern model, with its role's turn cap.
     #[test]
     fn should_run_every_final_round_process_on_the_final_round_s_model_and_effort() {
@@ -799,7 +798,6 @@ mod tests {
         for (role, artifact) in [
             (AgentRole::Author, ReviewArtifact::ProductSchema),
             (AgentRole::Reviewer, ReviewArtifact::UrlPattern),
-            (AgentRole::Qualifier, ReviewArtifact::UrlPattern),
         ] {
             assert_eq!(
                 set.process(role, artifact, AgentRound::Final),

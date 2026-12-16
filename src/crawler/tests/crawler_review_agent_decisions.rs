@@ -3979,7 +3979,7 @@ async fn should_count_the_review_cap_from_a_human_clear_and_keep_a_human_label()
         .label_source(
             &labelled,
             ReviewActor::Human,
-            &SourceLabelRequest::new(SourceLabel::NotAnEshop, None).unwrap(),
+            &SourceLabelRequest::new(SourceLabel::ShopClosed, None).unwrap(),
         )
         .await
         .unwrap();
@@ -3987,7 +3987,7 @@ async fn should_count_the_review_cap_from_a_human_clear_and_keep_a_human_label()
     open_and_reject(labelled, "loop-2").await;
     assert_eq!(
         label(labelled).await,
-        (Some("NOT_AN_ESHOP".to_owned()), Some("HUMAN".to_owned()))
+        (Some("SHOP_CLOSED".to_owned()), Some("HUMAN".to_owned()))
     );
 }
 

@@ -6,9 +6,9 @@
 use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
 use super::source_url_totals::UrlTotals;
 use crate::review::model::{
-    AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
-    ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
-    SourceBlocker, SourceLabel, SourcePhaseFilter, SourceSort, SourceStatus, UrlErrorKindCount,
+    AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow, ListingSourceOverview,
+    ReviewActor, SearchTerm, SortDirection, SourceActivity, SourceBlocker, SourceLabel,
+    SourcePhaseFilter, SourceSort, SourceStatus, UrlErrorKindCount,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, listing_source_id_from_uuid};
 use crate::scraper::removal_guard::MASS_REMOVAL_HELD_ERROR_KIND;
@@ -120,12 +120,7 @@ const OVERVIEW_CTES_HEAD: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
         s.source_labelled_at,
         s.source_labelled_by,
         s.source_label_retry_at,
-        s.qualification_retry_at,
         s.in_crawl_scope,
-        s.qualification,
-        s.qualification_note,
-        s.qualified_at,
-        s.qualified_by,
         s.created AS source_created,
         s.updated,
         s.crawl_root_url,
@@ -496,10 +491,6 @@ fn status_name(status: SourceStatus) -> &'static str {
         SourceStatus::Healthy => "healthy",
         SourceStatus::Disabled => "disabled",
         SourceStatus::Labelled => "labelled",
-        SourceStatus::Unqualified => "unqualified",
-        SourceStatus::Qualified => "qualified",
-        SourceStatus::Disqualified => "disqualified",
-        SourceStatus::QualificationNeedsHuman => "qualification_needs_human",
         SourceStatus::Parked => "parked",
         SourceStatus::CrawlFailing => "crawl_failing",
         SourceStatus::CrawlNeedsOperator => "crawl_needs_operator",
@@ -594,12 +585,7 @@ fn overview_page_sql(
                     OR ($8 = 'healthy' AND crawl_enabled AND NOT needs_attention)
                     OR ($8 = 'disabled' AND NOT crawl_enabled AND source_label IS NULL)
                     OR ($8 = 'labelled' AND source_label IS NOT NULL)
-                    OR ($8 = 'unqualified' AND in_crawl_scope AND qualification IS NULL)
-                    OR ($8 = 'qualified' AND qualification = 'QUALIFIED')
-                    OR ($8 = 'disqualified' AND qualification = 'DISQUALIFIED')
-                    OR ($8 = 'qualification_needs_human' AND qualification = 'NEEDS_HUMAN')
-                    OR ($8 = 'parked' AND (source_label_retry_at IS NOT NULL
-                                           OR qualification_retry_at IS NOT NULL))
+                    OR ($8 = 'parked' AND source_label_retry_at IS NOT NULL)
                     OR ($8 = 'crawl_failing' AND crawl_enabled AND crawl_failed)
                     OR ($8 = 'crawl_needs_operator' AND crawl_enabled AND needs_operator)
                     OR ($8 = 'blocked' AND crawl_enabled AND blocked_urls > 0)
@@ -637,8 +623,7 @@ fn overview_page_sql(
 /// The `ORDER BY` list of `sort` in `direction`: every key in that direction, nulls last, the
 /// ListingSource id last. `Attention` follows the console's grouping of the table by each source's
 /// primary status, so every group is one run of rows: crawl-enabled sources first and labelled ones
-/// last; among the disabled ones, those whose qualification waits for a human, then those that wait
-/// for their qualification, then the others; among the crawl-enabled ones the conditions in the
+/// last; among the crawl-enabled ones the conditions in the
 /// console's order of severity (crawl waits for an operator, last crawl failed, candidate domain
 /// move, scrape failure streak, blocked URLs, identity conflicts, held removals), then those never scraped before the
 /// healthy ones; within a group the longest scrape failure streaks, the most pending reviews and
@@ -648,8 +633,6 @@ pub(super) fn order_by(sort: SourceSort, direction: SortDirection) -> String {
         SourceSort::Attention => &[
             "crawl_enabled",
             "(source_label IS NULL)",
-            "(NOT crawl_enabled AND qualification IS NOT DISTINCT FROM 'NEEDS_HUMAN')",
-            "(NOT crawl_enabled AND in_crawl_scope AND qualification IS NULL)",
             "needs_operator",
             "crawl_failed",
             "(domain_move_to_host IS NOT NULL)",
@@ -694,7 +677,6 @@ fn overview_of_row(
         crawl_enabled: row.try_get("crawl_enabled")?,
         source_label: applied_source_label(row)?,
         in_crawl_scope: row.try_get("in_crawl_scope")?,
-        qualification: applied_qualification(row)?,
         crawl_root_url: row.try_get("crawl_root_url")?,
         last_successful_crawl: row.try_get("last_successful_crawl")?,
         last_complete_crawl: row.try_get("last_complete_crawl")?,
@@ -803,30 +785,6 @@ fn applied_source_label(row: &PgRow) -> Result<Option<AppliedSourceLabel>, sqlx:
         labelled_at,
         labelled_by,
         retry_at: row.try_get("source_label_retry_at")?,
-    }))
-}
-
-/// The qualification the row's source carries; an unknown qualification or actor, or one without
-/// its note, time or actor, fails, so the console never shows a decision it cannot read whole.
-fn applied_qualification(row: &PgRow) -> Result<Option<AppliedQualification>, sqlx::Error> {
-    let Some(name) = row.try_get::<Option<String>, _>("qualification")? else {
-        return Ok(None);
-    };
-    let missing =
-        |column: &str| sqlx::Error::Decode(format!("qualification without {column}").into());
-    Ok(Some(AppliedQualification {
-        qualification: Qualification::from_persisted(&name).ok_or_else(|| {
-            sqlx::Error::Decode(format!("invalid persisted qualification `{name}`").into())
-        })?,
-        note: row
-            .try_get::<Option<String>, _>("qualification_note")?
-            .ok_or_else(|| missing("qualification_note"))?,
-        qualified_at: row
-            .try_get::<Option<OffsetDateTime>, _>("qualified_at")?
-            .ok_or_else(|| missing("qualified_at"))?,
-        qualified_by: persisted_actor("qualified_by", row.try_get("qualified_by")?)?
-            .ok_or_else(|| missing("qualified_by"))?,
-        retry_at: row.try_get("qualification_retry_at")?,
     }))
 }
 

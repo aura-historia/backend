@@ -5,8 +5,8 @@
 use super::ListingSourceOverviewReader;
 use crate::review::model::{
     FAILING_URL_EXAMPLES, FAILING_URL_MESSAGE_CHARS, FailingUrl, ListingSourceDetail,
-    NonProductLoopHold, Qualification, QualificationEvent, ReviewActor, SourceLabel,
-    SourceLabelEvent, SourceLabelEventKind, UrlPatternOverview,
+    NonProductLoopHold, ReviewActor, SourceLabel, SourceLabelEvent, SourceLabelEventKind,
+    UrlPatternOverview,
 };
 use crate::review::repository::{crawler_review_id_from_uuid, non_product_loop_hold_event};
 use crate::scraper::css_selector::product_schema::decode_stored_product_schemas;
@@ -99,13 +99,6 @@ const LABEL_HISTORY: &str = "
     WHERE listing_source_id = $1
     ORDER BY occurred_at, event_id";
 
-/// The qualification history of a ListingSource, oldest first. Binds `$1`, the ListingSource.
-const QUALIFICATION_HISTORY: &str = "
-    SELECT qualification, source_label, note, actor, occurred_at
-    FROM listing_source_qualification_events
-    WHERE listing_source_id = $1
-    ORDER BY occurred_at, event_id";
-
 impl ListingSourceDetailReader {
     pub fn new(overviews: ListingSourceOverviewReader) -> Self {
         Self {
@@ -149,13 +142,6 @@ impl ListingSourceDetailReader {
             .iter()
             .map(label_event_of_row)
             .collect::<Result<Vec<_>, _>>()?;
-        let qualification_history = sqlx::query(QUALIFICATION_HISTORY)
-            .bind(listing_source_id.as_uuid())
-            .fetch_all(&self.pool)
-            .await?
-            .iter()
-            .map(qualification_event_of_row)
-            .collect::<Result<Vec<_>, _>>()?;
         let non_product_loop_hold = sqlx::query(NON_PRODUCT_LOOP_HOLD)
             .bind(listing_source_id.as_uuid())
             .fetch_optional(&self.pool)
@@ -167,45 +153,10 @@ impl ListingSourceDetailReader {
             overview,
             &row,
             failing_urls,
-            SourceHistories {
-                labels: label_history,
-                qualifications: qualification_history,
-            },
+            label_history,
             non_product_loop_hold,
         )?))
     }
-}
-
-/// The label and qualification histories of a ListingSource, oldest first.
-struct SourceHistories {
-    labels: Vec<SourceLabelEvent>,
-    qualifications: Vec<QualificationEvent>,
-}
-
-/// One entry of the qualification history; a qualification, label or actor no entry may carry
-/// fails the read.
-fn qualification_event_of_row(row: &PgRow) -> Result<QualificationEvent, sqlx::Error> {
-    let invalid = |column: &str, value: &str| {
-        sqlx::Error::Decode(format!("invalid persisted {column} `{value}`").into())
-    };
-    let actor: String = row.try_get("actor")?;
-    Ok(QualificationEvent {
-        qualification: row
-            .try_get::<Option<String>, _>("qualification")?
-            .map(|name| {
-                Qualification::from_persisted(&name).ok_or_else(|| invalid("qualification", &name))
-            })
-            .transpose()?,
-        label: row
-            .try_get::<Option<String>, _>("source_label")?
-            .map(|name| {
-                SourceLabel::from_persisted(&name).ok_or_else(|| invalid("source_label", &name))
-            })
-            .transpose()?,
-        note: row.try_get("note")?,
-        actor: ReviewActor::from_persisted(&actor).ok_or_else(|| invalid("actor", &actor))?,
-        occurred_at: row.try_get("occurred_at")?,
-    })
 }
 
 /// One entry of the label history; a kind, label or actor no entry may carry fails the read.
@@ -254,7 +205,7 @@ fn detail_of_row(
     overview: crate::review::model::ListingSourceOverview,
     row: &PgRow,
     failing_urls: Vec<FailingUrl>,
-    histories: SourceHistories,
+    label_history: Vec<SourceLabelEvent>,
     non_product_loop_hold: Option<NonProductLoopHold>,
 ) -> Result<ListingSourceDetail, sqlx::Error> {
     let decode = |source: serde_json::Error| sqlx::Error::Decode(Box::new(source));
@@ -321,8 +272,7 @@ fn detail_of_row(
             .transpose()?,
         live_schemas_since: row.try_get("schemas_updated")?,
         failing_urls,
-        label_history: histories.labels,
-        qualification_history: histories.qualifications,
+        label_history,
         non_product_loop_hold,
     })
 }

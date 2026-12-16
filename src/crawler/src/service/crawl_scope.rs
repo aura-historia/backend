@@ -23,8 +23,7 @@ pub trait CrawlScope: Send + Sync {
 }
 
 /// Reads the scope from `listing_sources.in_crawl_scope`, which every refresh sets for exactly the
-/// sources it admits with a crawl root. Unlike `crawl_enabled` it ignores a source's label and
-/// qualification: a source a reviewer parks is still in the business scope, and its pages already
+/// sources it admits with a crawl root. Unlike `crawl_enabled` it ignores a source's label: a source a reviewer parks is still in the business scope, and its pages already
 /// scraped still count.
 pub struct PostgresCrawlScope {
     pool: PgPool,

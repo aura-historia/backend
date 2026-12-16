@@ -247,20 +247,18 @@ fn queue_entry(row: &PgRow) -> Result<ReviewQueueEntry, sqlx::Error> {
     })
 }
 
-/// How the agents parked the row's ListingSource, if they did; a stored label no label has fails
-/// closed.
+/// How the agents parked the row's ListingSource, if they did; a park without a label, or a stored
+/// label no label has, fails closed.
 fn source_park(row: &PgRow) -> Result<Option<SourcePark>, sqlx::Error> {
     let Some(next_retry_at) = row.try_get::<Option<OffsetDateTime>, _>("next_retry_at")? else {
         return Ok(None);
     };
-    let label = row
+    let name = row
         .try_get::<Option<String>, _>("park_label")?
-        .map(|name| {
-            SourceLabel::from_persisted(&name).ok_or_else(|| {
-                sqlx::Error::Decode(format!("invalid persisted source_label `{name}`").into())
-            })
-        })
-        .transpose()?;
+        .ok_or_else(|| sqlx::Error::Decode("a parked ListingSource without a label".into()))?;
+    let label = SourceLabel::from_persisted(&name).ok_or_else(|| {
+        sqlx::Error::Decode(format!("invalid persisted source_label `{name}`").into())
+    })?;
     Ok(Some(SourcePark {
         label,
         next_retry_at,
@@ -292,7 +290,7 @@ fn review_page_sql(sort: ReviewSort, direction: SortDirection) -> String {
                     r.created, r.updated,
                     CASE WHEN s.source_label_retry_at IS NOT NULL THEN s.source_label END
                         AS park_label,
-                    COALESCE(s.source_label_retry_at, s.qualification_retry_at) AS next_retry_at,
+                    s.source_label_retry_at AS next_retry_at,
                     CASE WHEN r.status = 'PENDING_REVIEW' THEN {rounds} ELSE 0 END AS agent_rounds,
                     r.status = 'PENDING_REVIEW' AND {waits} AS human_required,
                     {held_edit} AS held_for_human_edit

@@ -972,7 +972,7 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
     let decided = author
         .call(
             "label_source",
-            json!({ "review_id": url_pattern.to_string(), "label": "NOT_AN_ESHOP", "note": "enquiry only" }),
+            json!({ "review_id": url_pattern.to_string(), "label": "SHOP_CLOSED", "note": "/ says the shop closed" }),
         )
         .await
         .unwrap_err();
@@ -1001,15 +1001,15 @@ async fn should_work_reviews_through_each_role_s_own_tools_within_the_console_s_
             "label_source",
             json!({
                 "review_id": pending.to_string(),
-                "label": "NOT_AN_ESHOP",
-                "note": "/item/chair shows a price on request and an enquiry form, no cart",
+                "label": "SHOP_CLOSED",
+                "note": "/ and /item/chair say the shop closed for good in 2024",
             }),
         )
         .await
         .unwrap();
     assert_eq!(
         (&labelled["review_id"], &labelled["label"]),
-        (&json!(pending.to_string()), &json!("NOT_AN_ESHOP")),
+        (&json!(pending.to_string()), &json!("SHOP_CLOSED")),
         "{labelled}"
     );
     let crawl_enabled: bool = sqlx::query_scalar(

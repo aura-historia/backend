@@ -1,5 +1,5 @@
-//! The label of a ListingSource the crawler should not crawl: a site that is not an antique
-//! e-shop, one the crawler's approach cannot scrape, or one kept out of reach. Labelling switches
+//! The label of a ListingSource the crawler should not crawl: a shop the crawler's approach cannot
+//! scrape, one kept out of reach, or one that closed. Labelling switches
 //! crawling off and the scope sync keeps it off until a human clears the label
 //! (`docs/crawler/README.md#listingsource-scope`).
 
@@ -16,15 +16,6 @@ pub const MAX_SOURCE_LABEL_NOTE_CHARS: usize = 500;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum SourceLabel {
-    /// The site offers no items for sale, such as a brochure site or an artist's portfolio. A
-    /// catalogue of items that can be bought or enquired about, each showing a price, price on
-    /// request, an estimate or an availability status, is an e-shop: enquiry-only stock, an
-    /// auction's lots and a marketplace's items alike.
-    NotAnEshop,
-    /// The site offers items for sale, but not art or antiques, or only contemporary art. Antique and
-    /// vintage collectibles count as antiques, ordinary second-hand goods, new collectibles and
-    /// reproductions do not.
-    NotAnAntiqueShop,
     /// The shop's product URLs cannot be told apart by a URL pattern.
     UrlPatternApproachNotApplicable,
     /// No CSS or JSON-LD product schema extracts the shop's product pages reliably.
@@ -39,8 +30,7 @@ pub enum SourceLabel {
     JavascriptRendered,
     /// The products are behind a login.
     LoginRequired,
-    /// The review agents could not finish the source's review or qualification, even in their
-    /// final round: the author and the reviewer still disagreed, or the obstacle fits no other
+    /// The review agents could not finish the source's review, even in their final round: the author and the reviewer still disagreed, or the obstacle fits no other
     /// label. The note names both sides' last positions. Unlike `OTHER`, a human's catch-all, the
     /// agents retry it on their own once it expires.
     AgentsUnresolved,
@@ -55,9 +45,7 @@ pub enum SourceLabel {
 
 impl SourceLabel {
     /// Every label a ListingSource may carry, the retired one included.
-    pub const ALL: [Self; 12] = [
-        Self::NotAnEshop,
-        Self::NotAnAntiqueShop,
+    pub const ALL: [Self; 10] = [
         Self::UrlPatternApproachNotApplicable,
         Self::ProductSchemaApproachNotApplicable,
         Self::RobotsDisallowed,
@@ -71,9 +59,7 @@ impl SourceLabel {
     ];
 
     /// The labels a new label may use: every label but the retired one.
-    pub const OFFERED: [Self; 11] = [
-        Self::NotAnEshop,
-        Self::NotAnAntiqueShop,
+    pub const OFFERED: [Self; 9] = [
         Self::UrlPatternApproachNotApplicable,
         Self::ProductSchemaApproachNotApplicable,
         Self::RobotsDisallowed,
@@ -88,8 +74,6 @@ impl SourceLabel {
     /// The persisted and serialized name.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::NotAnEshop => "NOT_AN_ESHOP",
-            Self::NotAnAntiqueShop => "NOT_AN_ANTIQUE_SHOP",
             Self::UrlPatternApproachNotApplicable => "URL_PATTERN_APPROACH_NOT_APPLICABLE",
             Self::ProductSchemaApproachNotApplicable => "PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE",
             Self::RobotsDisallowed => "ROBOTS_DISALLOWED",
@@ -230,8 +214,6 @@ impl super::QueryValue for SourceLabel {
     /// Every label a source may carry, the retired one included, so the console finds the sources
     /// that still carry it.
     const VALUES: &'static [(&'static str, Self)] = &[
-        ("NOT_AN_ESHOP", Self::NotAnEshop),
-        ("NOT_AN_ANTIQUE_SHOP", Self::NotAnAntiqueShop),
         (
             "URL_PATTERN_APPROACH_NOT_APPLICABLE",
             Self::UrlPatternApproachNotApplicable,
@@ -330,7 +312,7 @@ mod tests {
             Err(SourceLabelError::OtherNeedsNote),
             SourceLabelRequest::new(SourceLabel::Other, None)
         );
-        assert!(SourceLabelRequest::new(SourceLabel::NotAnEshop, None).is_ok());
+        assert!(SourceLabelRequest::new(SourceLabel::ShopClosed, None).is_ok());
     }
 
     #[test]
@@ -372,6 +354,13 @@ mod tests {
             )
         }) {
             assert_eq!(None, label.required_artifact(), "{label:?}");
+        }
+    }
+
+    #[test]
+    fn should_know_no_eligibility_label_now_that_the_admin_api_sends_eligible_sources_only() {
+        for name in ["NOT_AN_ESHOP", "NOT_AN_ANTIQUE_SHOP"] {
+            assert_eq!(None, SourceLabel::from_persisted(name), "{name}");
         }
     }
 
@@ -419,7 +408,9 @@ mod tests {
             r#"{"label":"OTHER"}"#,
             r#"{"label":"OTHER","note":"  "}"#,
             r#"{"label":"nope"}"#,
-            r#"{"label":"NOT_AN_ESHOP","extra":1}"#,
+            r#"{"label":"SHOP_CLOSED","extra":1}"#,
+            r#"{"label":"NOT_AN_ESHOP"}"#,
+            r#"{"label":"NOT_AN_ANTIQUE_SHOP"}"#,
             r#"{}"#,
         ] {
             assert!(
