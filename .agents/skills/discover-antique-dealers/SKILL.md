@@ -24,25 +24,26 @@ Never save them in this skill, the ledger, shell history or reports. This workfl
 does not authorize contacting dealers, subscriptions, partnerships, seller accounts,
 buying data subscriptions or changing backend runtime code.
 
-## Marketplaces and multi-seller platforms are never eligible
+## Eligibility
 
-**Do not onboard a marketplace, and do not onboard a seller through a page on one**
-(decided 2026-12-15). A multi-seller platform is any site where several independent
-sellers list their stock under one host: antiques and design marketplaces, dealer
-directories with an online catalogue, book marketplaces, classifieds, auction platforms,
-and antiques centres whose site has a page per dealer. Known cases: zvab.com, abebooks,
-loveantiques.com, anticstore.com, thehoarde.com, antiques-atlas.com, sellingantiques.co.uk,
-evintiques.shop, trocadero.com, pamono.*, anticoantico.com, proantic, marktplaats.nl,
-willhaben.at, etsy.com, ebay, 1stDibs and hemswell-antiques.com (antiques centre).
+[Provider eligibility](../../../docs/provider-eligibility.md) owns the criteria: the shared scope
+(items for sale online, art and antiques, no contemporary art, own website, still trading), the
+old-stock test (more than half made before about 1970) and the discovery rules (own stock at fixed
+prices, nothing auction-led, no marketplace nor a seller whose only URL is a page on one, a
+catalogue under 300,000 listings, evidence above 0.95). Read it before judging a dealer. This
+skill holds the procedure.
 
-- A seller's storefront, profile, "shop" or directory page on such a host is **not** an own
-  shop, even when it carries the seller's name and logo. The seller counts only through its
-  own domain. With no own domain, record it `EXCLUDED` with reason code `MARKETPLACE_HOSTED`
-  and create nothing through the API (no Party, no listing source, no location).
-- Why this is a hard rule: the crawler follows links across the whole host, so one seller
-  page on a marketplace made it ingest the entire marketplace as listings of that one dealer.
-  On 2026-12-15 that was 336,530 listings, almost all from other sellers, shown with the wrong
-  dealer, place and visit link; they had to be deleted.
+## Marketplaces and multi-seller platforms: the check
+
+A seller's storefront, profile, "shop" or directory page on a multi-seller host is not an own
+shop, even when it carries the seller's name and logo (decided 2026-12-15). The seller counts only
+through its own domain. With no own domain, record it `EXCLUDED` with reason code
+`MARKETPLACE_HOSTED` and create nothing through the API (no Party, no listing source, no location).
+Known cases: zvab.com, abebooks, loveantiques.com, anticstore.com, thehoarde.com,
+antiques-atlas.com, sellingantiques.co.uk, evintiques.shop, trocadero.com, pamono.*,
+anticoantico.com, proantic, marktplaats.nl, willhaben.at, etsy.com, ebay, 1stDibs and
+hemswell-antiques.com (antiques centre).
+
 - Check before every `ADDED`: open an item page of the candidate URL. The seller named there
   must be the dealer, and the host must not list other sellers (look for "become a seller",
   "join as a dealer", a seller or dealer directory, commission or membership terms, a
@@ -52,34 +53,17 @@ willhaben.at, etsy.com, ebay, 1stDibs and hemswell-antiques.com (antiques centre
 
 ## Qualification and evidence
 
-- Include independent businesses selling genuine antiques, vintage, art or design
-  from their own stock. Marketplaces and sellers who are only a page on a shared marketplace
-  host are excluded (see the section above), as are businesses
-  that mainly are auctions (decided 2026-11-26): auction houses and auctioneer-led operations, auction platforms,
-  auction brokerage, sellers whose stock is offered mainly in auction format, and a shop
-  that is only the retail corner of an auction house. A dealer who sells its own stock at
-  fixed prices through an own inspectable shop stays eligible when auctions are only a side
-  activity (occasional own auctions, an auction channel next to the shop, a sister auction
-  company with its own site, an auctioneer licence); record that activity in the basis. When
-  first-party pages cannot show which side applies, defer instead of guessing. Historical
-  militaria alone is not an exclusion. The stock must be predominantly (more than half)
-  antique or vintage, meaning made before about 1970 (decided 2026-11-26): general used goods,
-  used modern books and nostalgia items from the 1970s onward do not qualify even when part of
-  the stock is old; record `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE`. Do not onboard a business whose
-  catalogue holds 300,000 or more product listings (decided 2026-11-26): such very large
-  catalogues become partners later; record `EXCLUDED` with `CATALOGUE_TOO_LARGE_PARTNER_CANDIDATE`
-  and the estimated size. Exclude contemporary-art businesses (decided 2026-11-24): galleries
-  and dealers whose stock is mainly works by living or recently active artists (roughly
-  post-1970), artists or studios selling their own current work, and shops selling new
-  prints, editions, reproductions or decorative wall art. Judge by stock, not by
-  "Galerie"/"Gallery" in the name: dealers of antiques, old masters, 19th-century and
-  earlier art, or substantial antique stock remain eligible even when they also show some
-  contemporary work; a dealer in 20th-century modern or post-war masters is a separate
-  case, so defer it for the owner. Record exclusions as `EXCLUDED` with reason code
-  `CONTEMPORARY_ART`. Exclude obviously untrustworthy sites; defer unclear identities,
-  contradictions and uncertain current activity. General recent secondhand fashion
-  needs independently qualified antique or historically collectible stock; a directory
-  category label alone does not bring it into this antique-dealer task.
+- Judge each dealer against [Provider eligibility](../../../docs/provider-eligibility.md) and
+  record an exclusion as `EXCLUDED` with its reason code: `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE`
+  (general used goods, used modern books and nostalgia from the 1970s on do not count even when
+  part of the stock is old), `CONTEMPORARY_ART`, `AUCTION_BUSINESS`, `MARKETPLACE_HOSTED`, or
+  `CATALOGUE_TOO_LARGE_PARTNER_CANDIDATE` with the estimated size. Judge by stock, not by
+  "Galerie" or "Gallery" in the name. Defer, never guess: unclear identities, contradictions,
+  uncertain current activity, a dealer in 20th-century modern or post-war masters (for the owner),
+  and a business whose first-party pages cannot show whether auctions are its main business or a
+  side activity; record a side activity in the basis. General recent secondhand fashion needs
+  independently qualified antique or historically collectible stock; a directory category label
+  alone does not bring it into this task.
 - Persist only facts with assessed confidence **strictly above 0.95**. This assessment
   is not a statistically calibrated probability. Require first-party statements,
   consistent identity/contact details and inspectable stock. Search snippets and
