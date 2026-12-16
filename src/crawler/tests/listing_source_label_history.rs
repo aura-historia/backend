@@ -13,6 +13,8 @@ const POSTGRES: Postgres = Postgres::new("src/crawler/migrations");
 
 /// The migration that introduced the label history.
 const LABEL_HISTORY_MIGRATION: i64 = 20261114100000;
+/// The migration that cleared the crawl eligibility labels, which its own test covers.
+const ELIGIBILITY_RETIREMENT_MIGRATION: i64 = 20261216000000;
 
 type LabelEventRow = (String, Option<String>, Option<String>, String);
 
@@ -71,7 +73,7 @@ async fn should_keep_every_replaced_and_cleared_label_in_the_history() {
         .label_source(
             &listing_source_id,
             ReviewActor::Human,
-            &label(SourceLabel::NotAnEshop, Some("enquiries only")),
+            &label(SourceLabel::ShopClosed, Some("domain for sale")),
         )
         .await
         .unwrap();
@@ -79,7 +81,7 @@ async fn should_keep_every_replaced_and_cleared_label_in_the_history() {
         .label_source(
             &listing_source_id,
             ReviewActor::AgentAuthor,
-            &label(SourceLabel::NotAnAntiqueShop, Some("sells new furniture")),
+            &label(SourceLabel::LoginRequired, Some("prices behind a login")),
         )
         .await
         .unwrap();
@@ -97,14 +99,14 @@ async fn should_keep_every_replaced_and_cleared_label_in_the_history() {
         vec![
             event(
                 "LABELLED",
-                Some("NOT_AN_ESHOP"),
-                Some("enquiries only"),
+                Some("SHOP_CLOSED"),
+                Some("domain for sale"),
                 "HUMAN"
             ),
             event(
                 "LABELLED",
-                Some("NOT_AN_ANTIQUE_SHOP"),
-                Some("sells new furniture"),
+                Some("LOGIN_REQUIRED"),
+                Some("prices behind a login"),
                 "AGENT_AUTHOR"
             ),
             event("CLEARED", None, None, "HUMAN"),
@@ -147,7 +149,9 @@ async fn should_store_exactly_the_labels_the_crawler_persists() {
     for label in SourceLabel::ALL {
         assert_eq!(store(label.as_str()).await, (true, true), "{label:?}");
     }
-    assert_eq!(store("NOT_A_LABEL").await, (false, false));
+    for removed in ["NOT_A_LABEL", "NOT_AN_ESHOP", "NOT_AN_ANTIQUE_SHOP"] {
+        assert_eq!(store(removed).await, (false, false), "{removed}");
+    }
 }
 
 /// No entry of the history can be changed or deleted, only the deletion of its source removes it.
@@ -233,7 +237,10 @@ async fn should_seed_the_history_with_every_existing_label_and_change_no_source(
         .unwrap();
     let sources_before = source_rows(&mut connection).await;
 
-    for migration in from {
+    for migration in from
+        .into_iter()
+        .filter(|migration| migration.version < ELIGIBILITY_RETIREMENT_MIGRATION)
+    {
         connection
             .execute(migration.sql.clone())
             .await
@@ -247,7 +254,8 @@ async fn should_seed_the_history_with_every_existing_label_and_change_no_source(
             .map(|after| keep_columns_of(after, &sources_before[0]))
             .collect::<Vec<_>>(),
         sources_before,
-        "a later migration may add columns, but no existing value changes"
+        "a later migration before the eligibility retirement may add columns, but no existing \
+         value changes"
     );
     let seeded: Vec<(
         uuid::Uuid,

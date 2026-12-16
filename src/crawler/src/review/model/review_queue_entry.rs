@@ -42,12 +42,11 @@ pub struct ReviewQueueEntry {
     pub updated: OffsetDateTime,
 }
 
-/// A ListingSource the review agents parked: labelled with a label that expires, or left
-/// `NEEDS_HUMAN` by their qualification, until they try it again.
+/// A ListingSource the review agents parked with a label that expires, until they try it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SourcePark {
-    /// The park label; `None` for a source whose qualification the agents left undecided.
-    pub label: Option<SourceLabel>,
+    /// The park label.
+    pub label: SourceLabel,
     /// When the agents try the source again.
     #[serde(with = "time::serde::rfc3339")]
     pub next_retry_at: OffsetDateTime,

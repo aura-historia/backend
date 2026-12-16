@@ -61,7 +61,6 @@ mod schema_payload;
 mod sitemap_sections;
 mod source_label;
 mod source_park;
-mod source_qualification;
 mod url_pattern_narrowing;
 mod url_pattern_proposal;
 mod url_pattern_sample;
@@ -86,7 +85,6 @@ pub use schema_audit::{
 pub(crate) use schema_audit::{audit_findings_of, audit_request_note_of};
 pub use schema_payload::ProductSchemaCandidateFailure;
 pub use source_park::MAX_PARK_RETRIES_PER_CALL;
-pub(crate) use source_qualification::{AGENT_RETRY_DUE, agent_final_round_due};
 pub use url_pattern_narrowing::{
     MAX_EXCLUSION_CHARS, ProposedUrlPatternNarrowing, URL_PATTERN_NARROWING_REASON,
     UrlPatternExclusionProposal,
@@ -199,17 +197,7 @@ pub enum ReviewRepositoryError {
     },
     #[error(transparent)]
     InvalidSourceLabel(#[from] crate::review::model::SourceLabelError),
-    #[error(
-        "ListingSource {0} has a qualification already; only a human decides it again or clears it"
-    )]
-    SourceAlreadyQualified(ListingSourceId),
-    #[error(
-        "ListingSource {0} is not admitted to crawling by the scope, or has no crawl root, so there is nothing to qualify"
-    )]
-    SourceNotInCrawlScope(ListingSourceId),
-    #[error(
-        "a human labelled ListingSource {0}; a review agent replaces a human's label only in the one-off backfill"
-    )]
+    #[error("a human labelled ListingSource {0}; only a human replaces it")]
     HumanLabelStands(ListingSourceId),
     #[error(
         "a record that no sold or unavailable page was found names between {MIN_CHECKED_URLS} and {MAX_CHECKED_URLS} distinct pages of the ListingSource that were checked"
@@ -382,7 +370,7 @@ pub enum ReviewRepositoryError {
         refusal: ClassifierRejectionRefusal,
     },
     #[error(
-        "the review agents made their {limit} approvals, rejections and qualifications of the last hour; retry in {} seconds",
+        "the review agents made their {limit} approvals, rejections and final rounds of the last hour; retry in {} seconds",
         retry_after.as_secs()
     )]
     AgentDecisionLimitReached { limit: u32, retry_after: Duration },

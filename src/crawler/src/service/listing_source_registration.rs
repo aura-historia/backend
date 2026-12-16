@@ -1,7 +1,6 @@
 //! Synchronizes the crawler-local ListingSources, their crawl eligibility and their crawl roots
 //! from business truth (`docs/crawler/README.md#listingsource-scope`).
 
-use crate::authoring::CrawlerAuthoringMode;
 use crate::crawl_root::{CrawlRoot, CrawlRootRejection};
 use crate::domain_move::repository::{AppliedDomainMove, apply_moves};
 use async_trait::async_trait;
@@ -73,13 +72,12 @@ pub trait ListingSourceRegistrationSource: Send + Sync {
 #[async_trait]
 #[mockall::automock]
 pub trait ListingSourceRegistrationRepository: Send + Sync {
-    /// Upserts every source of `listing_sources`, keeping a labelled source disabled, and under
-    /// the qualification gate a source that waits for its qualification or was not qualified,
-    /// disables every crawl-enabled source it does not hold, and moves each source whose stored
-    /// crawl root differs to the snapshot's: the move clears the crawl state, frontier and
-    /// qualification of the old root and keeps the source's URLs, URL pattern and scrape state. A
-    /// move onto the host a detected domain move leads to carries the source's stored URLs over to
-    /// that host and keeps its qualification. All of it commits together or not at all.
+    /// Upserts every source of `listing_sources`, keeping a labelled source disabled, disables
+    /// every crawl-enabled source it does not hold, and moves each source whose stored crawl root
+    /// differs to the snapshot's: the move clears the crawl state and frontier of the old root and
+    /// keeps the source's URLs, URL pattern and scrape state. A move onto the host a detected
+    /// domain move leads to carries the source's stored URLs over to that host. All of it commits
+    /// together or not at all.
     async fn apply_snapshot(
         &self,
         listing_sources: &[ScopedListingSource],
@@ -153,7 +151,7 @@ impl ListingSourceRegistrationService {
                     event = "crawler.domain_move_pattern_unmovable",
                     listing_source_id = %applied.listing_source_id,
                     from_host = %applied.from_host,
-                    "a moved listing source's URL pattern names its former host in a spelling the move cannot rewrite; it is qualified again"
+                    "a moved listing source's URL pattern names its former host in a spelling the move cannot rewrite; it keeps naming the former host"
                 );
             }
         }
@@ -276,44 +274,13 @@ fn shared_hosts<'a>(roots: impl Iterator<Item = &'a CrawlRoot>) -> HashSet<Strin
     shared
 }
 
-/// Whether a ListingSource must be qualified as a real art and antiques e-shop before it is crawled
-/// (`docs/crawler/README.md#listingsource-qualification`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum QualificationGate {
-    /// A source is crawled only once it is qualified; a source that existed before qualification
-    /// did is crawled while it waits for its first qualification.
-    Required,
-    /// No qualification holds back crawling.
-    Off,
-}
-
-impl QualificationGate {
-    /// The gate of `mode`: only the review agents of `agent` mode qualify sources, so only that
-    /// mode waits for a qualification.
-    pub const fn of(mode: CrawlerAuthoringMode) -> Self {
-        if mode.has_review_agents() {
-            Self::Required
-        } else {
-            Self::Off
-        }
-    }
-
-    const fn is_required(self) -> bool {
-        matches!(self, Self::Required)
-    }
-}
-
 pub struct ListingSourceRegistrationRepositoryImpl {
     pool: PgPool,
-    qualification_gate: QualificationGate,
 }
 
 impl ListingSourceRegistrationRepositoryImpl {
-    pub fn new(pool: PgPool, qualification_gate: QualificationGate) -> Self {
-        Self {
-            pool,
-            qualification_gate,
-        }
+    pub fn new(pool: PgPool) -> Self {
+        Self { pool }
     }
 }
 
@@ -431,57 +398,18 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         .bind(&moved_ids)
         .execute(&mut *transaction)
         .await?;
-        // A moved root may present another site, so its qualification no longer stands and a
-        // backfill source loses its pass: the source waits for a new qualification, and its
-        // history records a cleared one as the crawler's. A domain move the shop's own
-        // redirects showed presents the same shop, so its qualification stands while its URL
-        // pattern still matches.
-        let requalified_ids = moved_ids
-            .iter()
-            .filter(|id| {
-                !applied_domain_moves
-                    .iter()
-                    .any(|applied| applied.listing_source_id == **id && applied.pattern_moved)
-            })
-            .copied()
-            .collect::<Vec<_>>();
-        sqlx::query(
-            "WITH moved AS ( \
-                 SELECT listing_source_id, qualification IS NOT NULL AS was_qualified \
-                 FROM listing_sources WHERE listing_source_id = ANY($1)), \
-             cleared AS ( \
-                 UPDATE listing_sources s \
-                 SET qualification = NULL, qualification_note = NULL, qualified_at = NULL, \
-                     qualified_by = NULL, qualification_retry_at = NULL, \
-                     qualification_backfill = FALSE, updated = NOW() \
-                 FROM moved WHERE s.listing_source_id = moved.listing_source_id \
-                 RETURNING s.listing_source_id, moved.was_qualified) \
-             INSERT INTO listing_source_qualification_events (listing_source_id, actor) \
-             SELECT listing_source_id, 'SYSTEM' FROM cleared WHERE was_qualified",
-        )
-        .bind(&requalified_ids)
-        .execute(&mut *transaction)
-        .await?;
-
         for listing_source in listing_sources {
-            // A source is crawled while the scope admits it with a crawl root, no label stands
-            // and, under the gate, it is qualified, or waits for the first qualification of the
-            // backfill. `in_crawl_scope` keeps what the scope admits, which the qualification
-            // queue reads.
+            // A source is crawled while the scope admits it with a crawl root and no label stands.
+            // `in_crawl_scope` keeps what the scope admits, which the console's blockers read.
             sqlx::query(
                 "INSERT INTO listing_sources \
                     (listing_source_id, listing_source_name, listing_source_slug, crawl_enabled, \
                      in_crawl_scope, crawl_root_url, crawl_host, created, updated) \
-                 VALUES ($1, $2, $3, $4 AND NOT $7, $4 AND $5 IS NOT NULL, $5, $6, NOW(), NOW()) \
+                 VALUES ($1, $2, $3, $4, $4 AND $5 IS NOT NULL, $5, $6, NOW(), NOW()) \
                  ON CONFLICT (listing_source_id) DO UPDATE SET \
                     listing_source_name = EXCLUDED.listing_source_name, \
                     listing_source_slug = EXCLUDED.listing_source_slug, \
-                    crawl_enabled = $4 \
-                        AND listing_sources.source_label IS NULL \
-                        AND (NOT $7 \
-                             OR listing_sources.qualification IS NOT DISTINCT FROM 'QUALIFIED' \
-                             OR (listing_sources.qualification IS NULL \
-                                 AND listing_sources.qualification_backfill)), \
+                    crawl_enabled = $4 AND listing_sources.source_label IS NULL, \
                     in_crawl_scope = EXCLUDED.in_crawl_scope, \
                     crawl_root_url = EXCLUDED.crawl_root_url, \
                     crawl_host = EXCLUDED.crawl_host, \
@@ -498,7 +426,6 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
                     .map(|root| root.url().as_str()),
             )
             .bind(listing_source.crawl_root.as_ref().map(CrawlRoot::host))
-            .bind(self.qualification_gate.is_required())
             .execute(&mut *transaction)
             .await?;
         }

@@ -1,8 +1,8 @@
-//! What the agents did when they could not finish a review or qualification in their regular
-//! rounds: each final round's outcome, each source they parked and each expired park they sent back
-//! to qualification. The runner records them in `parking.jsonl` in its state directory, which the
-//! digest reads, and asks the console to retry the expired parks before each run's qualification
-//! pass (`docs/crawler/operations.md`, review agent runner).
+//! What the agents did when they could not finish a review in their regular rounds: each final
+//! round's outcome, each source they parked and each expired park they cleared. The runner records
+//! them in `parking.jsonl` in its state directory, which the digest reads, and asks the console to
+//! retry the expired parks at the start of each run (`docs/crawler/operations.md`, review agent
+//! runner).
 
 use crate::CrawlerReviewId;
 use crate::review::model::{RetriedParkedSource, SourceLabel};
@@ -19,8 +19,8 @@ use tracing::{info, warn};
 /// The file in the runner's state directory that records the final rounds, parks and retries.
 pub const PARKING_LEDGER_FILE: &str = "parking.jsonl";
 
-/// The console's route that sends the expired parks back to qualification.
-const RETRY_PARKED_ROUTE: &str = "/api/source-qualifications/retry-parked";
+/// The console's route that clears the expired parks.
+const RETRY_PARKED_ROUTE: &str = "/api/parked-sources/retry";
 
 /// How a final round on a review ended.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -66,10 +66,8 @@ pub enum ParkingEvent {
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         parked_again: bool,
     },
-    /// A final round on a source's qualification decided, or left it undecided.
-    FinalQualification { decided: Option<String> },
-    /// An expired park was sent back to qualification.
-    Retried { label: String, requalifies: bool },
+    /// An expired park was cleared, so the next scope refresh crawls the source again.
+    Retried { label: String },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -163,8 +161,8 @@ pub fn prune(state_dir: &Path, before: OffsetDateTime) -> Result<(), ParkingLedg
     std::fs::rename(&temporary, &path).map_err(failed)
 }
 
-/// Asks the console to send the sources whose agent park label expired back to qualification, and
-/// records and logs each. The console clears at most a fixed number per call; the rest follow on
+/// Asks the console to clear the agent park labels that expired, so the next scope refresh crawls
+/// their sources again, and records and logs each. The console clears at most a fixed number per call; the rest follow on
 /// the next run.
 pub async fn retry_expired_parks(
     console: &ConsoleClient,
@@ -188,7 +186,6 @@ pub async fn retry_expired_parks(
                 listing_source_name: source.listing_source_name.clone(),
                 event: ParkingEvent::Retried {
                     label: source.label.as_str().to_owned(),
-                    requalifies: source.requalifies,
                 },
             },
         );
@@ -201,27 +198,20 @@ pub async fn retry_expired_parks(
         info!(
             event = "crawler.review_agent.parks_retried",
             retried = answer.retried.len(),
-            requalify = answer.retried.iter().filter(|source| source.requalifies).count(),
             by_label = ?by_label,
-            "Parks expired; the agents try their sources again from qualification"
+            "Parks expired; their sources are crawled again from the next scope refresh"
         );
     }
     Ok(answer.retried)
 }
 
-/// How many final rounds, of reviews and qualifications, the ledger records at or after `since`:
-/// a review's round when the console started it, so a round a crash or a usage limit interrupted
-/// counts once, however many runs it takes, and a qualification's when it ended.
+/// How many final rounds the ledger records at or after `since`, each when the console started
+/// it, so a round a crash or a usage limit interrupted counts once, however many runs it takes.
 pub fn final_rounds_since(records: &[ParkingRecord], since: OffsetDateTime) -> usize {
     records
         .iter()
         .filter(|record| record.at >= since)
-        .filter(|record| {
-            matches!(
-                record.event,
-                ParkingEvent::FinalRoundStarted { .. } | ParkingEvent::FinalQualification { .. }
-            )
-        })
+        .filter(|record| matches!(record.event, ParkingEvent::FinalRoundStarted { .. }))
         .count()
 }
 
@@ -237,7 +227,6 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
     let mut parked_by_label: BTreeMap<&str, usize> = BTreeMap::new();
     let mut parked_again = 0;
-    let mut qualifications: BTreeMap<&str, usize> = BTreeMap::new();
     let mut retried_by_label: BTreeMap<&str, usize> = BTreeMap::new();
     let mut retried_sources = BTreeSet::new();
     let mut left_for_human: BTreeSet<&str> = BTreeSet::new();
@@ -276,12 +265,7 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
                     left_for_human.insert(&record.listing_source_name);
                 }
             }
-            ParkingEvent::FinalQualification { decided } => {
-                *qualifications
-                    .entry(decided.as_deref().unwrap_or("NOT_DECIDED"))
-                    .or_default() += 1;
-            }
-            ParkingEvent::Retried { label, .. } => {
+            ParkingEvent::Retried { label } => {
                 *retried_by_label.entry(label).or_default() += 1;
                 retried_sources.insert(record.listing_source_id);
             }
@@ -332,16 +316,6 @@ pub fn digest_section(records: &[ParkingRecord], approved_sources: &[ListingSour
             left_for_human.into_iter().collect::<Vec<_>>().join(", ")
         );
     }
-    let _ = writeln!(
-        out,
-        "- Final rounds on qualifications: {}",
-        join(
-            qualifications
-                .into_iter()
-                .map(|(decided, count)| (decided.to_owned(), count))
-                .collect()
-        )
-    );
     let _ = writeln!(
         out,
         "- Parks expired and retried: {}",
@@ -401,19 +375,14 @@ mod tests {
             final_round(FinalRoundOutcome::Open, None, false),
             final_round(FinalRoundOutcome::Parked, Some("AGENTS_UNRESOLVED"), false),
             ParkingRecord {
-                event: ParkingEvent::FinalQualification { decided: None },
-                ..final_round(FinalRoundOutcome::Open, None, false)
-            },
-            ParkingRecord {
                 event: ParkingEvent::Retried {
                     label: "BOT_PROTECTION".to_owned(),
-                    requalifies: true,
                 },
                 ..final_round(FinalRoundOutcome::Open, None, false)
             },
         ];
 
-        assert_eq!(final_rounds_since(&records, at(0)), 3);
+        assert_eq!(final_rounds_since(&records, at(0)), 2);
         assert_eq!(final_rounds_since(&records, at(1)), 0);
     }
 
@@ -436,7 +405,6 @@ mod tests {
         let retried = ParkingRecord {
             event: ParkingEvent::Retried {
                 label: "BOT_PROTECTION".to_owned(),
-                requalifies: true,
             },
             ..final_round(FinalRoundOutcome::Open, None, false)
         };
@@ -452,12 +420,6 @@ mod tests {
                 listing_source_name: "Modern Era".to_owned(),
                 ..final_round(FinalRoundOutcome::LeftForHuman, None, false)
             },
-            ParkingRecord {
-                event: ParkingEvent::FinalQualification {
-                    decided: Some("QUALIFIED".to_owned()),
-                },
-                ..final_round(FinalRoundOutcome::Open, None, false)
-            },
             retried.clone(),
         ];
 
@@ -468,7 +430,6 @@ mod tests {
             "- Final rounds on reviews that ended AGENTS_UNRESOLVED: 1 of 4 (25%)",
             "- Left for a human after their final round, crawled and unlabelled: Modern Era",
             "- Sources parked: AGENTS_UNRESOLVED 1, URL_PATTERN_APPROACH_NOT_APPLICABLE 1 (1 parked again)",
-            "- Final rounds on qualifications: QUALIFIED 1",
             "- Parks expired and retried: BOT_PROTECTION 1",
             "- Retried sources whose review the agents approved since: 1",
         ] {

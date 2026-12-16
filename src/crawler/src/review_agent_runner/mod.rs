@@ -26,7 +26,6 @@ mod page_classification;
 mod parking;
 mod pass;
 mod process;
-mod qualification;
 mod queue;
 mod reports;
 mod settings;
@@ -170,13 +169,6 @@ pub async fn run(settings: &RunnerSettings, stop: &RunnerStop) -> Result<RunOutc
     }
     let mut ledger = ProcessLedger::open(&settings.state_dir)?;
     ledger.prune(started - LEDGER_RETENTION)?;
-    if let Err(error) = qualification::prune(&settings.state_dir, started - LEDGER_RETENTION) {
-        warn!(
-            error = %error,
-            cause = ?std::error::Error::source(&error),
-            "Cannot prune the qualification ledger; the next run tries again"
-        );
-    }
     if let Err(error) = parking::prune(&settings.state_dir, started - LEDGER_RETENTION) {
         warn!(
             error = %error,
@@ -199,48 +191,16 @@ pub async fn run(settings: &RunnerSettings, stop: &RunnerStop) -> Result<RunOutc
     classify_due_reviews(settings, &console, stop, &mut state).await;
     save_state(&settings.state_dir, &state)?;
 
-    // Parks that expired go back to qualification first, so this run's qualification pass tries
-    // them; a console that does not take the retry leaves them for the next run.
+    // Parks that expired are cleared first, so the next scope refresh crawls their sources again;
+    // a console that does not take the retry leaves them for the next run.
     if let Err(error) = parking::retry_expired_parks(&console, &settings.state_dir).await {
         warn!(
             error = %error,
             cause = ?std::error::Error::source(&error),
-            "Cannot send the expired parks back to qualification; the next run tries again"
+            "Cannot retry the expired parks; the next run tries again"
         );
     }
-    let mut final_rounds_left = final_rounds_left(settings, started);
-
-    // New sources are not crawled until they are qualified, so they come before the reviews; a
-    // failed qualification pass leaves them waiting for the next run and does not hold up the
-    // reviews.
-    match qualification::qualify_waiting_sources(
-        settings,
-        &console,
-        stop,
-        &mut state,
-        &mut final_rounds_left,
-    )
-    .await
-    {
-        Ok(summary) if summary.processes > 0 || summary.decision_capped => info!(
-            event = "crawler.review_agent.qualification_pass_completed",
-            waiting = summary.waiting,
-            processes = summary.processes,
-            decided = summary.decided,
-            stopped = summary.stopped,
-            decision_capped = summary.decision_capped,
-            final_rounds = summary.final_rounds,
-            final_rounds_held_back = summary.final_rounds_held_back,
-            "Qualification pass finished"
-        ),
-        Ok(_) => {}
-        Err(error) => warn!(
-            error = %error,
-            cause = ?std::error::Error::source(&error),
-            "Qualification pass failed; its sources wait for the next run"
-        ),
-    }
-    save_state(&settings.state_dir, &state)?;
+    let final_rounds_left = final_rounds_left(settings, started);
 
     let (pass, mut state, ledger) = work_pending_reviews(
         settings,
@@ -270,8 +230,8 @@ pub async fn run(settings: &RunnerSettings, stop: &RunnerStop) -> Result<RunOutc
     Ok(RunOutcome::Ran { summary, digest })
 }
 
-/// How many final rounds, of reviews and qualifications, the day's cap still admits at `now`, from
-/// the parking ledger, which records each when it ends.
+/// How many final rounds the day's cap still admits at `now`, from the parking ledger, which
+/// records each when the console starts it.
 fn final_rounds_left(settings: &RunnerSettings, now: OffsetDateTime) -> usize {
     let since = now - Duration::days(1);
     let ran =
@@ -327,7 +287,6 @@ async fn classify_due_reviews(
 /// The ledgers of the passes besides the review pass, whose costs the rolling sums add and whose
 /// sections the digest writes.
 struct SideLedgers {
-    qualifications: Vec<qualification::QualificationRecord>,
     classifications: Vec<page_classification::ClassificationRecord>,
 }
 
@@ -335,21 +294,19 @@ impl SideLedgers {
     /// The records of the ledger's retention before `now`.
     fn read(state_dir: &std::path::Path, now: OffsetDateTime) -> Self {
         Self {
-            qualifications: qualification::records_since(state_dir, now - LEDGER_RETENTION),
             classifications: page_classification::records_since(state_dir, now - LEDGER_RETENTION),
         }
     }
 
     /// The cost of their processes that finished within `window` before `now`.
     fn cost_within(&self, window: time::Duration, now: OffsetDateTime) -> f64 {
-        qualification::cost_within(&self.qualifications, window, now)
-            + page_classification::cost_within(&self.classifications, window, now)
+        page_classification::cost_within(&self.classifications, window, now)
     }
 }
 
 /// Logs how a pass ended: at INFO when it started a process, at DEBUG when it only looked at the
-/// queue, which is most passes of an idle runner. The cost sums count the qualifier and
-/// classifier processes too.
+/// queue, which is most passes of an idle runner. The cost sums count the classifier processes
+/// too.
 fn log_pass_finished(
     summary: &PassSummary,
     ledger: &ProcessLedger,
@@ -487,14 +444,6 @@ async fn write_digest(
     .with_classifications(page_classification::digest_section(
         &side_ledgers
             .classifications
-            .iter()
-            .filter(|record| record.finished >= from)
-            .cloned()
-            .collect::<Vec<_>>(),
-    ))
-    .with_qualifications(qualification::digest_section(
-        &side_ledgers
-            .qualifications
             .iter()
             .filter(|record| record.finished >= from)
             .cloned()
@@ -699,7 +648,7 @@ mod tests {
                                 .filter(|_| request.starts_with("POST "))
                             {
                                 park(review, &body, &claude_dir)
-                            } else if path == "/api/source-qualifications/retry-parked" {
+                            } else if path == "/api/parked-sources/retry" {
                                 (200, json!({ "retried": [] }).to_string())
                             } else if let Some(review) = path
                                 .strip_prefix("/api/reviews/")
@@ -1875,7 +1824,7 @@ echo "end $role $review" >> "$dir/order.log"
 
         state.classification_failures.insert(
             id,
-            state::QualificationFailures {
+            state::FailureStreak {
                 in_a_row: page_classification::MAX_CLASSIFIER_FAILURES,
                 until: OffsetDateTime::now_utc() - Duration::minutes(1),
             },
@@ -2532,7 +2481,9 @@ echo "end $role $review" >> "$dir/order.log"
                 at: OffsetDateTime::now_utc(),
                 listing_source_id: listing_source_core::ListingSourceId::new(),
                 listing_source_name: "Earlier".to_owned(),
-                event: parking::ParkingEvent::FinalQualification { decided: None },
+                event: parking::ParkingEvent::FinalRoundStarted {
+                    review_id: CrawlerReviewId::new(),
+                },
             },
         );
 
@@ -2696,7 +2647,9 @@ echo "end $role $review" >> "$dir/order.log"
                 at: OffsetDateTime::now_utc(),
                 listing_source_id: listing_source_core::ListingSourceId::new(),
                 listing_source_name: "Earlier".to_owned(),
-                event: parking::ParkingEvent::FinalQualification { decided: None },
+                event: parking::ParkingEvent::FinalRoundStarted {
+                    review_id: CrawlerReviewId::new(),
+                },
             },
         );
 

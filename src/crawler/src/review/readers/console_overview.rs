@@ -249,8 +249,7 @@ const REVIEW_COUNTS_SQL: &str = concat!(
     " AS waits_for_human, ",
     held_for_non_product_loop!(),
     " AS held_for_non_product_loop,
-                s.source_label_retry_at IS NOT NULL OR s.qualification_retry_at IS NOT NULL
-                    AS parked
+                s.source_label_retry_at IS NOT NULL AS parked
          FROM crawler_reviews r
          LEFT JOIN listing_sources s ON s.listing_source_id = r.listing_source_id
          WHERE r.status = 'PENDING_REVIEW'

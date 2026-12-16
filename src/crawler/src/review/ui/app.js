@@ -300,8 +300,6 @@ const TONES = {
     rejected_by_model: 'bad',
     crawl_needs_operator: 'bad', crawl_failing: 'bad', domain_moved: 'bad', failing_to_scrape: 'bad', blocked_by_review: 'warn', removals_held: 'warn', identity_conflict: 'bad', page_identity_changed: 'warn',
     healthy: 'ok', not_scraped_yet: 'neutral', crawling_disabled: 'neutral', labelled: 'neutral',
-    awaiting_qualification: 'warn', qualification_needs_human: 'bad', qualification_parked: 'neutral',
-    QUALIFIED: 'ok', DISQUALIFIED: 'bad', NEEDS_HUMAN: 'bad',
     crawling: 'info', scraping: 'info',
     HUMAN: 'info', AGENT_AUTHOR: 'neutral', AGENT_REVIEWER: 'neutral', SYSTEM: 'neutral',
     applied: 'ok', failed_check: 'bad', did_not_apply: 'bad', not_evaluated: 'warn', changed: 'info'
@@ -356,7 +354,7 @@ function reviewFlags(review, {live = false, revoked = false} = {}) {
     const flags = [];
     const pending = review.status === 'PENDING_REVIEW';
     if (pending && review.parked) {
-        const label = review.parked.label ? sourceLabelName(review.parked.label) : 'Qualification undecided';
+        const label = sourceLabelName(review.parked.label);
         flags.push(`<span title="${escapeHtml(`The agents parked the source and retry it ${formatDate(review.parked.next_retry_at)}`)}">${badge(`Parked · ${label} · retry ${untilText(review.parked.next_retry_at)}`, TONES.source_disabled)}</span>`);
     } else if (pending && review.human_required) {
         flags.push(badge('Needs a human', TONES.human_required));
@@ -680,16 +678,14 @@ function headNote(text) {
     return `<span class="small muted">${escapeHtml(text)}</span>`;
 }
 
-// The four phases a source passes on its way to live listings, and what blocks it in each, by the
+// The three phases a source passes on its way to live listings, and what blocks it in each, by the
 // names the API and the source list use (`docs/crawler/README.md#source-phases`). A test keeps the
 // tables in step with the crawler's.
-const SOURCE_PHASE_NAMES = {antique_shop: 'Antique shop', reachable: 'Reachable', extractable: 'Extractable', live: 'Live'};
-const SOURCE_PHASE_QUESTIONS = {antique_shop: 'Do we want this shop?', reachable: 'Do we get its pages?',
+const SOURCE_PHASE_NAMES = {reachable: 'Reachable', extractable: 'Extractable', live: 'Live'};
+const SOURCE_PHASE_QUESTIONS = {reachable: 'Do we get its pages?',
     extractable: 'Do we find and read its product pages?', live: 'Are fresh listings coming in?'};
 const SOURCE_BLOCKER_NAMES = {
-    disqualified: 'Disqualified', not_an_eshop: 'Not an e-shop', not_an_antique_shop: 'Not an antique shop', shop_closed: 'Shop closed',
-    qualification_undecided: 'Qualification undecided', awaiting_qualification: 'Not classified yet', out_of_scope: 'Out of scope',
-    bot_protection: 'Bot protection', refuses_crawler: 'Shop refuses the crawler', login_required: 'Login required',
+    shop_closed: 'Shop closed', bot_protection: 'Bot protection', refuses_crawler: 'Shop refuses the crawler', login_required: 'Login required',
     robots_disallowed: 'robots.txt refuses the crawler', not_connecting: 'Shop does not connect', tls_error: 'TLS or certificate error',
     redirects_away: 'Shop redirects away', crawl_server_error: 'Server fails the crawl', no_pages: 'Crawl gets no pages',
     no_crawl_root: 'No crawl root', crawling_off: 'Crawling switched off', starts_next_refresh: 'Starts next refresh',
@@ -702,13 +698,7 @@ const SOURCE_BLOCKER_NAMES = {
     held_removals: 'Removals held', pages_failing: 'Most pages fail', nothing_scraped: 'Nothing scraped lately'
 };
 const SOURCE_BLOCKER_TITLES = {
-    disqualified: 'Disqualified: not an art and antiques e-shop the crawler may reach',
-    not_an_eshop: 'Labelled NOT_AN_ESHOP without being disqualified: a contradiction to decide',
-    not_an_antique_shop: 'Labelled NOT_AN_ANTIQUE_SHOP without being disqualified: a contradiction to decide',
     shop_closed: 'Labelled SHOP_CLOSED: parked, for sale or gone',
-    qualification_undecided: 'Its qualification is NEEDS_HUMAN: the agents could not decide it, mostly because the site could not be read',
-    awaiting_qualification: 'In the crawl scope, waiting for its qualification',
-    out_of_scope: 'Never classified: the crawl scope does not admit it with a crawl root, so no qualification is due',
     bot_protection: 'Labelled BOT_PROTECTION, or its crawl fails on a bot or Cloudflare challenge while no page scrapes',
     refuses_crawler: 'Its crawl is denied access, or its scrapes meet a burst of rejecting statuses or dropped connections, while no page scrapes',
     login_required: 'Labelled LOGIN_REQUIRED',
@@ -719,8 +709,8 @@ const SOURCE_BLOCKER_TITLES = {
     crawl_server_error: 'Its crawl fails on server errors (5xx), while no page scrapes',
     no_pages: 'Its crawl gets no pages, too few, or none it accepts, while no page scrapes',
     no_crawl_root: 'The crawl scope admits it without a crawl root, or its crawl root cannot be crawled',
-    crawling_off: 'Qualified and unlabelled, but the crawl scope does not admit it to crawling',
-    starts_next_refresh: 'Qualified since the last scope refresh: the next one switches its crawling on',
+    crawling_off: 'Unlabelled, but the crawl scope does not admit it to crawling',
+    starts_next_refresh: 'Admitted or cleared since the last scope refresh: the next one switches its crawling on',
     url_pattern_not_applicable: 'Labelled URL_PATTERN_APPROACH_NOT_APPLICABLE: no URL pattern tells its product pages apart',
     javascript_rendered: 'Labelled JAVASCRIPT_RENDERED, or its crawl needs JavaScript while no page scrapes',
     product_schema_not_applicable: 'Labelled PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: no product schema extracts its pages reliably',
@@ -823,7 +813,7 @@ function approachQuality(approach) {
     };
 }
 
-// All sources narrowed through the four phases, side by side: each a ring with its largest blockers
+// All sources narrowed through the three phases, side by side: each a ring with its largest blockers
 // linked to their lists over every blocker of the phase with its primary, affected and parked
 // sources. The head says how well the approach works; how to read the phases is its tooltip.
 function sourcesCardHtml(o) {
@@ -832,7 +822,7 @@ function sourcesCardHtml(o) {
     const quality = approachQuality(approach);
     const aside = `<span class="head-notes"><span class="small muted" title="${escapeHtmlAttr(reading)}">${escapeHtml(pluralize(total, 'source', 'sources'))}</span>${quality ? `<span class="small muted" title="${escapeHtmlAttr(quality.full)}">Approach: ${escapeHtml(quality.short)}</span>` : ''}</span>`;
     if (!total) return overviewCard('Sources', aside, '<p class="small muted">No source yet.</p>', {area: 'sources'});
-    const wholes = ['sources', 'antique shops', 'reachable shops', 'extractable shops'];
+    const wholes = ['sources', 'reachable shops', 'extractable shops'];
     const steps = phases.map((phase, index) =>
         funnelStepHtml(phase, index, phaseParts(phase, index === phases.length - 1), wholes[index]));
     return overviewCard('Sources', aside, `<div class="funnel">${steps.join('')}</div>`, {area: 'sources'});
@@ -1485,7 +1475,7 @@ const lists = {
 };
 
 const SOURCE_STATUS_CHIPS = [['', 'All'], ['needs_attention', 'Needs attention'], ['healthy', 'Healthy'], ['disabled', 'Disabled'], ['labelled', 'Labelled'],
-    ['unqualified', 'Unqualified'], ['qualified', 'Qualified'], ['disqualified', 'Disqualified'], ['qualification_needs_human', 'Qualification needs a human'], ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
+    ['parked', 'Parked'], ['stale', 'Stale'], ['rate_limited', 'Rate-limited'], ['scrape_paused', 'Scrapes paused'], ['truncated', 'Crawl truncated']];
 const REVIEW_STATUS_CHIPS = [['', 'All'], ['PENDING_REVIEW', 'Pending'], ['APPROVED', 'Approved'], ['REJECTED', 'Rejected'], ['SUPERSEDED', 'Superseded']];
 const REVIEW_TYPE_CHIPS = [['', 'Both types'], ['PRODUCT_SCHEMA', 'Product schema'], ['URL_PATTERN', 'URL pattern']];
 // The sort keys of the tables' columns, and whether a key sorts ascending first.
@@ -1944,25 +1934,12 @@ function primaryStatus(source) {
             key: 'labelled', tone: sourceLabelTone(applied.label), text: sourceLabelName(applied.label),
             more: applied.note || '', note: true,
             title: applied.retry_at
-                ? `Parked by ${actorWord(applied.labelled_by)}; the agents clear the label and qualify the source again ${formatDate(applied.retry_at)} (${untilText(applied.retry_at)})`
+                ? `Parked by ${actorWord(applied.labelled_by)}; the agents clear the label ${formatDate(applied.retry_at)} (${untilText(applied.retry_at)}) and the next scope refresh crawls the source again`
                 : `Labelled by ${actorWord(applied.labelled_by)}; not crawled until a human clears the label`
         };
     }
-    if (!source.crawl_enabled && source.qualification?.qualification === 'NEEDS_HUMAN' && source.qualification.retry_at) {
-        const retry = source.qualification.retry_at;
-        return {
-            key: 'qualification_parked', text: `Qualification parked · retry ${untilText(retry)}`, more: source.qualification.note, note: true,
-            title: `The review agents could not decide yet; they decide again ${formatDate(retry)}. A human may qualify it any time`
-        };
-    }
-    if (!source.crawl_enabled && source.qualification?.qualification === 'NEEDS_HUMAN') {
-        return {
-            key: 'qualification_needs_human', text: 'Qualification needs a human', more: source.qualification.note, note: true,
-            title: 'The review agent could not tell whether this is a real art and antiques e-shop; not crawled until a human qualifies it'
-        };
-    }
-    if (!source.crawl_enabled && source.in_crawl_scope && !source.qualification) {
-        return {key: 'awaiting_qualification', text: 'Awaiting qualification', more: '', title: 'Not crawled until the review agent qualifies it as a real art and antiques e-shop'};
+    if (!source.crawl_enabled && source.in_crawl_scope) {
+        return {key: 'crawling_disabled', text: 'Crawling disabled', more: '', title: 'The crawl scope admits it: the next scope refresh switches its crawling on'};
     }
     if (!source.crawl_enabled) return {key: 'crawling_disabled', text: 'Crawling disabled', more: ''};
     const [condition] = sourceConditions(source);
@@ -2109,9 +2086,7 @@ function sourceColumns() {
 // condition the rows share, with how many sources have it.
 const SOURCE_GROUP_LABELS = {
     crawl_needs_operator: 'Crawl needs operator', crawl_failing: 'Crawl failing', domain_moved: 'Moved to another domain', failing_to_scrape: 'Failing to scrape', blocked_by_review: 'Blocked by review',
-    removals_held: 'Removals held', identity_conflict: 'Identity conflict', healthy: 'Healthy', not_scraped_yet: 'Not scraped yet', crawling_disabled: 'Crawling disabled', labelled: 'Labelled',
-    awaiting_qualification: 'Awaiting qualification', qualification_needs_human: 'Qualification needs a human',
-    qualification_parked: 'Qualification parked'
+    removals_held: 'Removals held', identity_conflict: 'Identity conflict', healthy: 'Healthy', not_scraped_yet: 'Not scraped yet', crawling_disabled: 'Crawling disabled', labelled: 'Labelled'
 };
 
 function sourceGroupCount(key) {
@@ -2220,7 +2195,6 @@ let sourcePage = null;
 const openMassRemovalConfirmations = new Set();
 // The sources whose label form is open on their page.
 const openSourceLabelForms = new Set();
-const openQualificationForms = new Set();
 const MASS_REMOVAL_CONFIRMATION_HOURS = [[6, '6 hours'], [24, '24 hours'], [72, '3 days'], [168, '7 days']];
 
 function sourcePageId() {
@@ -2455,9 +2429,6 @@ function renderSourceHealth(source) {
     if (source.source_label) lines.push(renderSourceLabelLine(source));
     else if (!source.crawl_enabled) lines.push('<div class="status-line"><span class="badge badge-neutral">Crawling disabled</span><div class="status-line-text">The source is neither crawled nor scraped.</div></div>');
     if (!source.source_label && openSourceLabelForms.has(source.listing_source_id)) lines.push(renderSourceLabelForm(source.listing_source_id));
-    const qualification = renderQualificationLine(source);
-    if (qualification) lines.push(qualification);
-    if (openQualificationForms.has(source.listing_source_id)) lines.push(renderQualificationForm(source.listing_source_id));
     const crawl = source.last_crawl_outcome
         ? `${escapeHtml(reasonWord(source.last_crawl_outcome))}${source.last_successful_crawl ? ` ${timeBadge(source.last_successful_crawl, 'Last successful crawl')}` : ''}${Number(source.crawl_failure_count) > 0 && source.last_crawl_outcome !== 'NEEDS_OPERATOR' ? ` · ${pluralize(Number(source.crawl_failure_count), 'failed crawl', 'failed crawls')}` : ''}${truncationStreakText(source)}`
         : 'not crawled yet';
@@ -2467,13 +2438,12 @@ function renderSourceHealth(source) {
         : (Number(source.scrape_failure_streak) || 0) > 0 ? 'never scraped' : 'no failure streak';
     const errors = (source.url_error_kinds || []).filter(entry => !STATUS_ERROR_KINDS.has(entry.kind));
     return `<div class="card">
-      <div class="card-head"><h2>Health</h2>${source.source_label ? '' : `<button class="btn btn-sm" aria-expanded="${openSourceLabelForms.has(source.listing_source_id)}" onclick="toggleSourceLabelForm('${id}')" title="Stop crawling a site that is not an art and antiques e-shop or that the crawler cannot scrape" type="button">Label source…</button>`}</div>
+      <div class="card-head"><h2>Health</h2>${source.source_label ? '' : `<button class="btn btn-sm" aria-expanded="${openSourceLabelForms.has(source.listing_source_id)}" onclick="toggleSourceLabelForm('${id}')" title="Stop crawling a site the crawler cannot scrape" type="button">Label source…</button>`}</div>
       <div class="card-body stack">
         ${lines.length || activity.length ? `<div class="status-lines">${lines.join('')}${activity.join('')}</div>` : ''}
         ${renderFailingUrls(source)}
         ${renderHeldRemovals(source)}
         ${renderSourceLabelHistory(source)}
-        ${renderQualificationHistory(source)}
         <dl class="kv">
           <dt>Crawl</dt><dd>${crawl} · next ${nextCrawlText(source)}</dd>
           <dt>Scrape</dt><dd>${scrape}</dd>
@@ -2687,8 +2657,6 @@ async function revokeMassRemovalConfirmation(listingSourceId) {
 // What a human labels a source with when the crawler should not crawl it, in the order the form
 // offers them. The keys are the labels the crawler offers for a new label.
 const SOURCE_LABELS = {
-    NOT_AN_ESHOP: 'NOT AN E-SHOP',
-    NOT_AN_ANTIQUE_SHOP: 'NOT AN ANTIQUE SHOP',
     URL_PATTERN_APPROACH_NOT_APPLICABLE: 'URL PATTERN APPROACH NOT APPLICABLE',
     PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: 'PRODUCT SCHEMA APPROACH NOT APPLICABLE',
     ROBOTS_DISALLOWED: 'ROBOTS DISALLOWED',
@@ -2705,11 +2673,10 @@ const RETIRED_SOURCE_LABELS = {
     APPROACH_NOT_APPLICABLE: 'APPROACH NOT APPLICABLE (RETIRED)',
 };
 
-// A label's colour says what kind of reason it is: blue for a site that is not an art and antiques e-shop,
-// nothing broken; amber where the crawler's technique does not fit the shop; red where the shop
-// keeps the crawler out or is gone; grey for any other reason, the agents' unresolved park included.
+// A label's colour says what kind of reason it is: amber where the crawler's technique does not fit
+// the shop; red where the shop keeps the crawler out or is gone; grey for any other reason, the
+// agents' unresolved park included.
 const SOURCE_LABEL_TONES = {
-    NOT_AN_ESHOP: 'info', NOT_AN_ANTIQUE_SHOP: 'info',
     URL_PATTERN_APPROACH_NOT_APPLICABLE: 'warn', PRODUCT_SCHEMA_APPROACH_NOT_APPLICABLE: 'warn',
     APPROACH_NOT_APPLICABLE: 'warn', JAVASCRIPT_RENDERED: 'warn',
     ROBOTS_DISALLOWED: 'bad', SHOP_CLOSED: 'bad', BOT_PROTECTION: 'bad', LOGIN_REQUIRED: 'bad',
@@ -2744,82 +2711,6 @@ function renderSourceLabelLine(source) {
     const id = escapeHtmlAttr(source.listing_source_id);
     const note = applied.note ? `${escapeHtml(applied.note)} · ` : '';
     return `<div class="status-line"><span class="badge badge-${sourceLabelTone(applied.label)}">${escapeHtml(sourceLabelName(applied.label))}</span><div class="status-line-text">${note}not crawled · by ${escapeHtml(actorWord(applied.labelled_by))} ${timeBadge(applied.labelled_at, 'Labelled')} · <button class="btn-link" onclick="clearSourceLabel('${id}')" title="Crawl the source again once the next scope refresh enables it" type="button">Clear label</button></div></div>`;
-}
-
-// ───────────────────────────── ListingSource qualification ─────────────────────────────
-// Whether the source is a real art and antiques e-shop, as the review agent or a human decided it, with the
-// note that names the evidence; a source the scope admits without one is not crawled in agent mode.
-const QUALIFICATION_NAMES = {QUALIFIED: 'QUALIFIED', DISQUALIFIED: 'DISQUALIFIED', NEEDS_HUMAN: 'QUALIFICATION NEEDS A HUMAN'};
-
-function renderQualificationLine(source) {
-    const id = escapeHtmlAttr(source.listing_source_id);
-    const applied = source.qualification;
-    const qualify = `<button class="btn-link" aria-expanded="${openQualificationForms.has(source.listing_source_id)}" onclick="toggleQualificationForm('${id}')" title="Decide whether this is a real art and antiques e-shop" type="button">Qualify…</button>`;
-    if (!applied) {
-        if (!source.in_crawl_scope) return '';
-        return `<div class="status-line"><span class="badge badge-warn">AWAITING QUALIFICATION</span><div class="status-line-text">The review agent decides whether this is a real art and antiques e-shop before it is crawled · ${qualify}</div></div>`;
-    }
-    const tone = TONES[applied.qualification] || 'neutral';
-    return `<div class="status-line"><span class="badge badge-${tone}">${escapeHtml(QUALIFICATION_NAMES[applied.qualification] || displayName(applied.qualification))}</span><div class="status-line-text">${escapeHtml(applied.note)} · by ${escapeHtml(actorWord(applied.qualified_by))} ${timeBadge(applied.qualified_at, 'Qualified')} · ${qualify} · <button class="btn-link" onclick="clearQualification('${id}')" title="Clear the qualification so the source waits for a new one; the review agent decides it unless a human's label stands" type="button">Qualify again</button></div></div>`;
-}
-
-// A human qualifies the source with a note; qualifying it without a label clears its label.
-function renderQualificationForm(listingSourceId) {
-    const id = escapeHtmlAttr(listingSourceId);
-    return `<div class="list-row">
-      <select class="sm" aria-label="Qualification" id="qualification-${id}">
-        <option value="QUALIFIED">QUALIFIED</option>
-        <option value="DISQUALIFIED|NOT_AN_ESHOP">DISQUALIFIED: NOT AN E-SHOP</option>
-        <option value="DISQUALIFIED|NOT_AN_ANTIQUE_SHOP">DISQUALIFIED: NOT AN ANTIQUE SHOP</option>
-        <option value="DISQUALIFIED|ROBOTS_DISALLOWED">DISQUALIFIED: ROBOTS DISALLOWED</option>
-        <option value="DISQUALIFIED|SHOP_CLOSED">DISQUALIFIED: SHOP CLOSED</option>
-      </select>
-      <input class="sm" aria-label="Note" id="qualificationNote-${id}" maxlength="500" placeholder="Note (required)">
-      <button class="btn btn-primary btn-sm" onclick="qualifySource('${id}')" title="Qualifying without a label clears the source's label" type="button">Save</button>
-      <button class="btn btn-quiet btn-sm" onclick="toggleQualificationForm('${id}')" type="button">Cancel</button>
-    </div>`;
-}
-
-function toggleQualificationForm(listingSourceId) {
-    if (!openQualificationForms.delete(listingSourceId)) openQualificationForms.add(listingSourceId);
-    updateSourcePage();
-}
-
-async function qualifySource(listingSourceId) {
-    const [qualification, label] = (document.getElementById(`qualification-${listingSourceId}`)?.value || '').split('|');
-    const note = document.getElementById(`qualificationNote-${listingSourceId}`)?.value.trim() || '';
-    if (!qualification) return;
-    try {
-        await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/qualification`,
-            {method: 'PUT', body: JSON.stringify({qualification, label: label || null, note})});
-        openQualificationForms.delete(listingSourceId);
-        await loadSourcePage();
-    } catch (error) {
-        alert(apiErrorMessage(error));
-    }
-}
-
-async function clearQualification(listingSourceId) {
-    try {
-        await api(`/api/listing-sources/${encodeURIComponent(listingSourceId)}/qualification`, {method: 'DELETE'});
-        await loadSourcePage();
-    } catch (error) {
-        alert(apiErrorMessage(error));
-    }
-}
-
-function renderQualificationHistory(source) {
-    const events = source.qualification_history || [];
-    if (!events.length) return '';
-    const items = events.map(event => {
-        const what = event.qualification
-            ? `<span class="badge badge-${TONES[event.qualification] || 'neutral'}">${escapeHtml(QUALIFICATION_NAMES[event.qualification] || displayName(event.qualification))}</span>`
-            : '<span class="badge badge-neutral">CLEARED</span>';
-        const label = event.label ? ` <span class="badge badge-${sourceLabelTone(event.label)}">${escapeHtml(sourceLabelName(event.label))}</span>` : '';
-        const note = event.note ? ` · ${escapeHtml(event.note)}` : '';
-        return `<li>${what}${label} by ${escapeHtml(actorWord(event.actor))} ${timeBadge(event.occurred_at, 'Decided')}${note}</li>`;
-    }).join('');
-    return `<details class="label-history"><summary>Qualification history (${formatCount(events.length)})</summary><ul>${items}</ul></details>`;
 }
 
 // The handler names the source by id and reads the form's own fields, never the page's HTML.
