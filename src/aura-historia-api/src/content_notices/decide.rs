@@ -270,15 +270,12 @@ mod tests {
         );
     }
 
+    #[rstest::rstest]
+    #[case::omitted(r#"{"outcome":"APPROVED","expectedVersion":1}"#)]
+    #[case::null(r#"{"outcome":"APPROVED","rejectionReason":null,"expectedVersion":1}"#)]
     #[tokio::test]
-    async fn should_approve_without_a_reason() {
-        let response = post(
-            decided,
-            true,
-            &ContentNoticeId::new().to_string(),
-            r#"{"outcome":"APPROVED","expectedVersion":1}"#,
-        )
-        .await;
+    async fn should_approve_without_a_reason(#[case] body: &str) {
+        let response = post(decided, true, &ContentNoticeId::new().to_string(), body).await;
 
         assert_eq!(StatusCode::OK, response.status);
         assert_eq!(

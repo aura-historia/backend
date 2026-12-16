@@ -151,7 +151,6 @@ async fn begin(pool: &PgPool) -> SqlxTransaction {
         .unwrap_or_else(|error| panic!("begin content notice transaction: {error}"))
 }
 
-/// Stores the notices with the given creation times and returns their IDs in seed order.
 /// Records a decision directly, as the decision use case stores it.
 async fn decide(pool: &PgPool, id: ContentNoticeId, state: &str) {
     sqlx::query(
@@ -169,6 +168,7 @@ async fn decide(pool: &PgPool, id: ContentNoticeId, state: &str) {
     .unwrap();
 }
 
+/// Stores the notices with the given creation times and returns their IDs in seed order.
 async fn seed(pool: &PgPool, seeds: &[Seed]) -> Vec<ContentNoticeId> {
     let repository = SqlxContentNoticeRepositoryFactory::new();
     let mut transaction = begin(pool).await;

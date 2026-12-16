@@ -174,8 +174,8 @@ the reason; no automated means decide (DSA Art. 16(6)).
   stays.
 - **Rejection changes only the notice.**
 - **One transaction:** the decision, the removal and the [decision email](#decision-email)
-  intent commit together or not at all. A failed removal or enqueue fails the decision with
-  `503` and changes nothing.
+  intent commit together or not at all. A failed removal or enqueue fails the decision and
+  changes nothing; the OpenAPI operation lists the errors.
 
 The [OpenAPI](swagger.yaml) operation `adminDecideContentNotice` owns the request, response and
 errors.

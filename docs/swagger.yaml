@@ -16630,8 +16630,8 @@ paths:
       description: |
         Delegated Aura access tokens require `content-notices:write`; missing scope returns `403 FORBIDDEN`.
         Records an authenticated administrator's final decision on a `SUBMITTED` notice. Only a
-        person decides: service and system principals are refused. Role and scope are checked
-        inside the decision's transaction.
+        person decides: service and system principals are refused. The token's scope is checked
+        first; the `ADMIN` role is checked inside the decision's transaction.
 
         - `APPROVED` removes the target in the same transaction: a `LISTING_SOURCE` target is
           withdrawn and a `PRODUCT_LISTING` target is taken down, both with reason
@@ -16768,7 +16768,7 @@ paths:
                       type: BODY
                     detail: rejectionReason must be omitted when approving.
                 invalid_version:
-                  summary: A version below 1 or beyond the stored range
+                  summary: Version 0 or a version beyond the stored range (a negative number is a `BAD_BODY_VALUE`)
                   value:
                     status: 400
                     title: Bad Request
@@ -16891,7 +16891,7 @@ paths:
                     title: Internal Server Error
                     error: AUTH_INTERNAL_ERROR
         "503":
-          description: Authentication, admin authorization, content notice storage, the removal or the decision email is temporarily unavailable. Nothing is decided.
+          description: Authentication, admin authorization, content notice storage, the removal or the decision email is temporarily unavailable. Nothing is decided, except after a failed commit, whose outcome is unknown; read the notice again before deciding again.
           headers:
             Cache-Control:
               description: Error responses are never stored.
@@ -30625,9 +30625,9 @@ components:
           minLength: 1
           maxLength: 5000
           description: >-
-            The reason sent to the submitter. Required for `REJECTED` and refused for `APPROVED`.
-            Trimmed; line breaks and tabs are allowed, other control characters are not. The length
-            counts characters after trimming.
+            The reason sent to the submitter. Required for `REJECTED` and refused for `APPROVED`;
+            `null` counts as omitted. Trimmed; line breaks and tabs are allowed, other control
+            characters are not. The length counts characters after trimming.
         expectedVersion:
           type: integer
           format: int64
