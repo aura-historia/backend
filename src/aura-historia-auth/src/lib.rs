@@ -101,6 +101,7 @@ fn credential_capability(scope: Scope) -> CredentialCapability {
         Scope::PartnershipsWrite => CredentialCapability::PartnershipsWrite,
         Scope::AdminOverviewRead => CredentialCapability::AdminOverviewRead,
         Scope::ContentNoticesRead => CredentialCapability::ContentNoticesRead,
+        Scope::ContentNoticesWrite => CredentialCapability::ContentNoticesWrite,
         Scope::SearchFiltersRead => CredentialCapability::SearchFiltersRead,
         Scope::NotificationsRead => CredentialCapability::NotificationsRead,
         Scope::NotificationsWrite => CredentialCapability::NotificationsWrite,
@@ -183,6 +184,10 @@ mod tests {
             (
                 Scope::ContentNoticesRead,
                 CredentialCapability::ContentNoticesRead,
+            ),
+            (
+                Scope::ContentNoticesWrite,
+                CredentialCapability::ContentNoticesWrite,
             ),
             (
                 Scope::SearchFiltersRead,

@@ -647,6 +647,24 @@ mod tests {
         include_str!("../../../mjml/content-notice/receipt/it.mjml"),
     ];
 
+    /// The content notice approval templates in the order de, en, es, fr, it.
+    const CONTENT_NOTICE_APPROVED_TEMPLATES: [&str; 5] = [
+        include_str!("../../../mjml/content-notice/approved/de.mjml"),
+        include_str!("../../../mjml/content-notice/approved/en.mjml"),
+        include_str!("../../../mjml/content-notice/approved/es.mjml"),
+        include_str!("../../../mjml/content-notice/approved/fr.mjml"),
+        include_str!("../../../mjml/content-notice/approved/it.mjml"),
+    ];
+
+    /// The content notice rejection templates in the order de, en, es, fr, it.
+    const CONTENT_NOTICE_REJECTED_TEMPLATES: [&str; 5] = [
+        include_str!("../../../mjml/content-notice/rejected/de.mjml"),
+        include_str!("../../../mjml/content-notice/rejected/en.mjml"),
+        include_str!("../../../mjml/content-notice/rejected/es.mjml"),
+        include_str!("../../../mjml/content-notice/rejected/fr.mjml"),
+        include_str!("../../../mjml/content-notice/rejected/it.mjml"),
+    ];
+
     const NEWSLETTER_CONFIRMATION_TEMPLATES: [&str; 5] = [
         include_str!("../../../mjml/newsletter/confirmation/de.mjml"),
         include_str!("../../../mjml/newsletter/confirmation/en.mjml"),
@@ -734,6 +752,34 @@ mod tests {
         })?)
     }
 
+    /// `notice` decided at 2026-12-16 09:15 UTC: approved, or rejected with `reason`.
+    fn decided_notice(
+        mut notice: content_notice_core::content_notice::ContentNotice,
+        reason: Option<&str>,
+    ) -> Result<content_notice_core::content_notice::ContentNotice, Box<dyn std::error::Error>>
+    {
+        use content_notice_core::{
+            content_notice_decision::{
+                ContentNoticeDecision, ContentNoticeDecisionOutcome, ContentNoticeRemovalEffect,
+            },
+            rejection_reason::RejectionReason,
+        };
+
+        notice.decide(ContentNoticeDecision {
+            outcome: match reason {
+                None => ContentNoticeDecisionOutcome::Approved {
+                    effect: ContentNoticeRemovalEffect::Removed,
+                },
+                Some(reason) => ContentNoticeDecisionOutcome::Rejected {
+                    reason: RejectionReason::try_from(reason)?,
+                },
+            },
+            decided_at: time::macros::datetime!(2026-12-16 09:15:30 UTC),
+            decided_by: user_core::user_id::UserId::new(),
+        })?;
+        Ok(notice)
+    }
+
     /// An external kind's templates (de, en, es, fr, it), sample content and the text its
     /// rendered email must contain.
     struct ExternalTemplateFixture {
@@ -763,6 +809,34 @@ mod tests {
                         "Antik &lt;Shop&gt;".to_owned(),
                         "Jugendstil-Vase".to_owned(),
                         "1970".to_owned(),
+                    ],
+                }
+            }
+            ExternalEmailTemplate::ContentNoticeApproved => {
+                let notice = decided_notice(content_notice(Some(Some("Jugendstil-Vase")))?, None)?;
+                ExternalTemplateFixture {
+                    templates: CONTENT_NOTICE_APPROVED_TEMPLATES,
+                    content: ExternalEmailContent::content_notice_decision(&notice)
+                        .ok_or("a decided notice has a decision email")?,
+                    expected: vec![
+                        notice.id().to_string(),
+                        "Antik &lt;Shop&gt;".to_owned(),
+                        "Jugendstil-Vase".to_owned(),
+                        "09:15 UTC".to_owned(),
+                    ],
+                }
+            }
+            ExternalEmailTemplate::ContentNoticeRejected => {
+                let notice = decided_notice(content_notice(None)?, Some("Kein <b>Verstoß</b>."))?;
+                ExternalTemplateFixture {
+                    templates: CONTENT_NOTICE_REJECTED_TEMPLATES,
+                    content: ExternalEmailContent::content_notice_decision(&notice)
+                        .ok_or("a decided notice has a decision email")?,
+                    expected: vec![
+                        notice.id().to_string(),
+                        "Antik &lt;Shop&gt;".to_owned(),
+                        "Kein &lt;b&gt;Verstoß&lt;".to_owned(),
+                        "09:15 UTC".to_owned(),
                     ],
                 }
             }
@@ -1035,6 +1109,163 @@ mod tests {
             assert!(!rendered.contains(texts.whole_provider));
         }
         assert!(!source.contains("Jugendstil-Vase") && !source.contains(texts.untitled_listing));
+        Ok(())
+    }
+
+    /// Renders the decision email of a decided notice as delivery would, in strict mode.
+    fn render_decision(
+        notice: &content_notice_core::content_notice::ContentNotice,
+        language: localization::Language,
+    ) -> Result<String, Box<dyn std::error::Error>> {
+        use crate::external_template::external_template_data;
+        use notification_core::{
+            external_email::{ExternalEmailContent, ExternalEmailRecipient},
+            external_email_message_id::ExternalEmailMessageId,
+            notification_delivery_id::NotificationDeliveryId,
+        };
+        use notification_service::ports::notification_delivery_repository::ExternalEmailDeliverySource;
+
+        let content = ExternalEmailContent::content_notice_decision(notice)
+            .ok_or("a decided notice has a decision email")?;
+        let templates = match content {
+            ExternalEmailContent::ContentNoticeApproved(_) => CONTENT_NOTICE_APPROVED_TEMPLATES,
+            ExternalEmailContent::ContentNoticeRejected(_) => CONTENT_NOTICE_REJECTED_TEMPLATES,
+            _ => return Err("not a decision email".into()),
+        };
+        let template = match EmailLanguage::resolve(language) {
+            EmailLanguage::De => templates[0],
+            EmailLanguage::En => templates[1],
+            EmailLanguage::Es => templates[2],
+            EmailLanguage::Fr => templates[3],
+            EmailLanguage::It => templates[4],
+        };
+        let source = ExternalEmailDeliverySource {
+            notification_delivery_id: NotificationDeliveryId::new(),
+            external_email_message_id: ExternalEmailMessageId::new(),
+            recipient: ExternalEmailRecipient::try_from("notifier@example.test")?,
+            language,
+            content,
+        };
+        let data = external_template_data(
+            &source,
+            "https://aura-historia.com",
+            &crate::test_support::token_key(),
+        );
+        let mut handlebars = Handlebars::new();
+        handlebars.set_strict_mode(true);
+        Ok(render_template(&handlebars, template, &data)?)
+    }
+
+    /// The localized texts every decision email must show (Art. 16(6) and 17 DSA): that a
+    /// person decided, how to challenge the decision by replying, and the courts; and the label
+    /// over a rejection's reason.
+    struct DecisionTexts {
+        reviewed: &'static str,
+        reply: &'static str,
+        courts: &'static str,
+        reason_label: &'static str,
+    }
+
+    const DE_DECISION: DecisionTexts = DecisionTexts {
+        reviewed: "automatisierte Mittel wurden nicht eingesetzt",
+        reply: "antworten Sie auf diese E-Mail",
+        courts: "zuständigen Gerichten",
+        reason_label: "BEGRÜNDUNG UNSERER ENTSCHEIDUNG",
+    };
+    const EN_DECISION: DecisionTexts = DecisionTexts {
+        reviewed: "no automated means were used",
+        reply: "reply to this email",
+        courts: "competent courts",
+        reason_label: "REASON FOR OUR DECISION",
+    };
+    const ES_DECISION: DecisionTexts = DecisionTexts {
+        reviewed: "no se han utilizado medios automatizados",
+        reply: "responda a este correo electrónico",
+        courts: "tribunales competentes",
+        reason_label: "MOTIVOS DE NUESTRA DECISIÓN",
+    };
+    const FR_DECISION: DecisionTexts = DecisionTexts {
+        reviewed: "aucun moyen automatisé n’a été utilisé",
+        reply: "répondez à cet e-mail",
+        courts: "juridictions compétentes",
+        reason_label: "MOTIFS DE NOTRE DÉCISION",
+    };
+    const IT_DECISION: DecisionTexts = DecisionTexts {
+        reviewed: "non sono stati utilizzati mezzi automatizzati",
+        reply: "risponda a questa e-mail",
+        courts: "tribunali competenti",
+        reason_label: "MOTIVI DELLA NOSTRA DECISIONE",
+    };
+
+    #[rstest::rstest]
+    #[case(localization::Language::De, DE_DECISION, DE)]
+    #[case(localization::Language::En, EN_DECISION, EN)]
+    #[case(localization::Language::Es, ES_DECISION, ES)]
+    #[case(localization::Language::Fr, FR_DECISION, FR)]
+    #[case(localization::Language::It, IT_DECISION, IT)]
+    #[case(localization::Language::Ja, EN_DECISION, EN)]
+    fn should_render_content_notice_decisions_with_review_and_redress_but_no_submitter_text(
+        #[case] language: localization::Language,
+        #[case] texts: DecisionTexts,
+        #[case] receipt: ReceiptTexts,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let reason = "Kein <b>Verstoß</b>.\nDas Angebot bleibt.";
+        let notices = [
+            decided_notice(content_notice(Some(Some("Jugendstil-Vase")))?, None)?,
+            decided_notice(content_notice(Some(None))?, None)?,
+            decided_notice(content_notice(None)?, None)?,
+            decided_notice(content_notice(Some(Some("Jugendstil-Vase")))?, Some(reason))?,
+            decided_notice(content_notice(None)?, Some(reason))?,
+        ];
+        let rendered = notices
+            .iter()
+            .map(|notice| render_decision(notice, language))
+            .collect::<Result<Vec<_>, _>>()?;
+
+        for (notice, rendered) in notices.iter().zip(&rendered) {
+            assert!(rendered.contains(&notice.id().to_string()));
+            assert!(rendered.contains("Antik &lt;Shop&gt;"));
+            assert!(rendered.contains("2026") && rendered.contains("09:15 UTC"));
+            for text in [
+                texts.reviewed,
+                texts.reply,
+                texts.courts,
+                receipt.ignore_line,
+            ] {
+                assert!(rendered.contains(text), "{text} missing: {rendered}");
+            }
+            for marker in SUBMITTER_MARKERS {
+                assert!(!rendered.contains(marker), "{marker} reached the decision");
+            }
+            assert!(!rendered.to_lowercase().contains("partner"));
+        }
+        let [listing, untitled, source, rejected_listing, rejected_source] = &rendered[..] else {
+            unreachable!("five notices render five emails");
+        };
+        for approved in [listing, untitled, source] {
+            assert!(!approved.contains(texts.reason_label));
+            assert!(!approved.contains("Verstoß"));
+        }
+        for rejected in [rejected_listing, rejected_source] {
+            assert!(rejected.contains(texts.reason_label));
+            assert!(
+                rejected.contains("Kein &lt;b&gt;Verstoß&lt;"),
+                "the reason is escaped: {rejected}"
+            );
+            assert!(!rejected.contains("<b>"));
+            assert!(
+                rejected.contains(".\nDas Angebot bleibt."),
+                "line breaks stay"
+            );
+        }
+        assert!(
+            listing.contains("Jugendstil-Vase") && rejected_listing.contains("Jugendstil-Vase")
+        );
+        assert!(untitled.contains(receipt.untitled_listing));
+        for whole_provider in [source, rejected_source] {
+            assert!(whole_provider.contains(receipt.whole_provider));
+            assert!(!whole_provider.contains("Jugendstil-Vase"));
+        }
         Ok(())
     }
 

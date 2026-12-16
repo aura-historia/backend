@@ -11,6 +11,7 @@ use billing_service::use_cases::{
     CreateBillingCheckoutSessionError, CreateBillingManagementSessionError,
     CreateBillingPortalSessionError,
 };
+use content_notice_service::use_cases::commands::decide_content_notice::DecideContentNoticeError;
 use content_notice_service::use_cases::queries::get_admin_content_notice::GetAdminContentNoticeError;
 use content_notice_service::use_cases::queries::list_admin_content_notices::ListAdminContentNoticesError;
 use listing_source_service::use_cases::commands::create_listing_source::CreateListingSourceError;
@@ -188,6 +189,10 @@ pub(crate) const BAD_QUERY_PARAMETER_VALUE: ApiErrorCode =
     ApiErrorCode("BAD_QUERY_PARAMETER_VALUE");
 pub(crate) const BAD_SORT_VALUE: ApiErrorCode = ApiErrorCode("BAD_SORT_VALUE");
 pub(crate) const CONFLICT: ApiErrorCode = ApiErrorCode("CONFLICT");
+pub(crate) const CONTENT_NOTICE_ALREADY_DECIDED: ApiErrorCode =
+    ApiErrorCode("CONTENT_NOTICE_ALREADY_DECIDED");
+pub(crate) const CONTENT_NOTICE_CONCURRENCY_CONFLICT: ApiErrorCode =
+    ApiErrorCode("CONTENT_NOTICE_CONCURRENCY_CONFLICT");
 pub(crate) const CONTENT_NOTICE_CONTACT_REQUIRED: ApiErrorCode =
     ApiErrorCode("CONTENT_NOTICE_CONTACT_REQUIRED");
 pub(crate) const CONTENT_NOTICE_EXPLANATION_REQUIRED: ApiErrorCode =
@@ -2897,8 +2902,10 @@ impl From<SubmitContentNoticeError> for ApiError {
                     .with_detail("The content notice could not be submitted right now.")
                     .with_cause(source)
             }
+            // A new notice always fits its snapshot and is undecided; anything else is a bug.
             error @ (SubmitContentNoticeError::InvalidNotice(
-                ContentNoticeInvariantError::TargetSnapshotMismatch,
+                ContentNoticeInvariantError::TargetSnapshotMismatch
+                | ContentNoticeInvariantError::DecisionStateMismatch { .. },
             )
             | SubmitContentNoticeError::InvalidPersistedState { .. }
             | SubmitContentNoticeError::Internal { .. }) => {
@@ -3053,6 +3060,45 @@ impl From<GetAdminContentNoticeError> for ApiError {
             | GetAdminContentNoticeError::Internal { .. }) => {
                 ApiError::internal_server_error(CONTENT_NOTICE_INTERNAL_ERROR)
                     .with_detail("Content notice read failed internally.")
+                    .with_cause(Box::new(error))
+            }
+        }
+    }
+}
+
+impl From<DecideContentNoticeError> for ApiError {
+    fn from(error: DecideContentNoticeError) -> Self {
+        match error {
+            DecideContentNoticeError::AuthenticatedActorRequired => {
+                ApiError::unauthorized(INVALID_CREDENTIALS)
+                    .with_header_field("Authorization")
+                    .with_detail("Bearer token is required.")
+            }
+            DecideContentNoticeError::Forbidden => {
+                ApiError::forbidden(FORBIDDEN).with_detail("Operation is not permitted.")
+            }
+            DecideContentNoticeError::NotFound => ApiError::not_found(CONTENT_NOTICE_NOT_FOUND)
+                .with_detail("Content notice was not found."),
+            DecideContentNoticeError::AlreadyDecided => {
+                ApiError::conflict(CONTENT_NOTICE_ALREADY_DECIDED)
+                    .with_detail("Content notice is already decided; a decision is final.")
+            }
+            DecideContentNoticeError::ConcurrencyConflict => {
+                ApiError::conflict(CONTENT_NOTICE_CONCURRENCY_CONFLICT)
+                    .with_body_field("/expectedVersion")
+                    .with_detail("Content notice or its target changed since it was read.")
+            }
+            DecideContentNoticeError::TemporarilyUnavailable { source }
+            | DecideContentNoticeError::BeginTransactionFailed(source)
+            | DecideContentNoticeError::CommitTransactionFailed(source) => {
+                ApiError::service_unavailable(CONTENT_NOTICE_TEMPORARILY_UNAVAILABLE)
+                    .with_detail("Content notice could not be decided right now.")
+                    .with_cause(source)
+            }
+            error @ (DecideContentNoticeError::InvalidPersistedState { .. }
+            | DecideContentNoticeError::Internal { .. }) => {
+                ApiError::internal_server_error(CONTENT_NOTICE_INTERNAL_ERROR)
+                    .with_detail("Content notice decision failed internally.")
                     .with_cause(Box::new(error))
             }
         }

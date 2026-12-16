@@ -81,8 +81,11 @@ pub struct AdminOverviewContentNotices {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
+/// `submitted` is the open review queue; `approved` and `rejected` are decided notices.
 pub struct AdminOverviewContentNoticeStateCounts {
     pub submitted: u64,
+    pub approved: u64,
+    pub rejected: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Default)]

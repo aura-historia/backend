@@ -4,14 +4,20 @@ use crate::error::{
 use crate::wire::parse_body_object_id;
 use content_notice_core::{
     additional_url::{AdditionalUrl, AdditionalUrls, AdditionalUrlsError},
+    content_notice_id::ContentNoticeId,
     good_faith_statement_version::GoodFaithStatementVersion,
     notice_explanation::NoticeExplanation,
     reason_category::ReasonCategory,
+    rejection_reason::RejectionReason,
     submitter::{Submitter, SubmitterEmail, SubmitterName},
     submitter_role::SubmitterRole,
 };
-use content_notice_service::use_cases::commands::submit_content_notice::{
-    ContentNoticeTargetReference, SubmitContentNoticeCommand,
+use content_notice_service::{
+    ports::ContentNoticeStorageVersion,
+    use_cases::commands::{
+        decide_content_notice::{ContentNoticeVerdict, DecideContentNoticeCommand},
+        submit_content_notice::{ContentNoticeTargetReference, SubmitContentNoticeCommand},
+    },
 };
 use localization::Language;
 use serde::Deserialize;
@@ -119,6 +125,65 @@ impl TryFrom<SubmitContentNoticeData> for SubmitContentNoticeCommand {
             good_faith_statement_version: CONFIRMED_GOOD_FAITH_STATEMENT,
         })
     }
+}
+
+/// The raw decision. The rejection reason can quote personal data, so it has no `Debug`.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(super) struct DecideContentNoticeData {
+    outcome: DecisionOutcomeData,
+    #[serde(default)]
+    rejection_reason: Option<String>,
+    expected_version: u64,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+enum DecisionOutcomeData {
+    Approved,
+    Rejected,
+}
+
+/// Builds the decision command. Only a rejection carries a reason, and it goes through the
+/// domain constructor; a rejected value is reported with its JSON pointer and never repeated.
+pub(super) fn decide_command(
+    content_notice_id: ContentNoticeId,
+    data: DecideContentNoticeData,
+) -> Result<DecideContentNoticeCommand, ApiError> {
+    // Versions are stored as BIGINT, so a larger value can match no notice.
+    let expected_version = i64::try_from(data.expected_version)
+        .ok()
+        .and_then(|value| ContentNoticeStorageVersion::try_from(value).ok())
+        .ok_or_else(|| {
+            invalid_field(
+                "/expectedVersion",
+                "expectedVersion must be a positive version.",
+            )
+        })?;
+    let verdict = match (data.outcome, data.rejection_reason) {
+        (DecisionOutcomeData::Approved, None) => ContentNoticeVerdict::Approve,
+        (DecisionOutcomeData::Approved, Some(_)) => {
+            return Err(invalid_field(
+                "/rejectionReason",
+                "rejectionReason must be omitted when approving.",
+            ));
+        }
+        (DecisionOutcomeData::Rejected, None) => {
+            return Err(invalid_field(
+                "/rejectionReason",
+                "rejectionReason is required when rejecting.",
+            ));
+        }
+        (DecisionOutcomeData::Rejected, Some(reason)) => ContentNoticeVerdict::Reject {
+            reason: RejectionReason::try_from(reason)
+                .map_err(|error| invalid_field("/rejectionReason", error))?,
+        },
+    };
+    Ok(DecideContentNoticeCommand {
+        content_notice_id,
+        expected_version,
+        verdict,
+    })
 }
 
 fn target(data: ContentNoticeTargetData) -> Result<ContentNoticeTargetReference, ApiError> {

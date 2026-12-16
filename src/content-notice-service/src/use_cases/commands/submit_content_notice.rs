@@ -436,6 +436,10 @@ impl From<ContentNoticeRepositoryError> for SubmitContentNoticeError {
                 Self::InvalidPersistedState { source }
             }
             ContentNoticeRepositoryError::Internal { source } => Self::Internal { source },
+            // A submission only inserts a new notice, which has no version to conflict with.
+            error @ ContentNoticeRepositoryError::ConcurrencyConflict => Self::Internal {
+                source: box_error(error),
+            },
         }
     }
 }
@@ -664,6 +668,21 @@ mod tests {
             _id: ContentNoticeId,
         ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError> {
             unreachable!("submission never reads a notice back")
+        }
+
+        async fn find_by_id_for_update(
+            &mut self,
+            _id: ContentNoticeId,
+        ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError> {
+            unreachable!("submission never reads a notice back")
+        }
+
+        async fn record_decision(
+            &mut self,
+            _notice: &ContentNotice,
+            _expected: ContentNoticeStorageVersion,
+        ) -> Result<VersionedContentNotice, ContentNoticeRepositoryError> {
+            unreachable!("submission never decides a notice")
         }
     }
 

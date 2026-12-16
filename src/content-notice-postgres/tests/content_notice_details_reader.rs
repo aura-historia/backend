@@ -38,7 +38,8 @@ use content_notice_service::{
     },
 };
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceName, ListingSourceSlugId,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceName,
+    ListingSourceSlugId,
 };
 use localization::Language;
 use notification_postgres::SqlxExternalEmailOutboxFactory;
@@ -202,6 +203,7 @@ async fn should_read_listing_source_notice_with_snapshot_and_current_source() {
     assert_eq!(
         Some(CurrentListingSource {
             name: ListingSourceName::try_from("Partner Antik").unwrap(),
+            lifecycle: ListingSourceLifecycle::Active,
             slug_id: slug_of(source),
             ingestion_methods: vec![
                 ListingIngestionMethod::Shopify,
@@ -351,6 +353,7 @@ async fn should_show_later_partner_name_and_ingestion_changes_only_in_current_ta
     assert_eq!(
         Some(CurrentListingSource {
             name: ListingSourceName::try_from("Renamed Antik").unwrap(),
+            lifecycle: ListingSourceLifecycle::Active,
             slug_id: slug_of(source),
             ingestion_methods: vec![ListingIngestionMethod::Shopify],
             partner: true,

@@ -328,6 +328,8 @@ struct AdminOverviewContentNoticesData {
 #[serde(rename_all = "camelCase")]
 struct AdminOverviewContentNoticeStateCountsData {
     submitted: u64,
+    approved: u64,
+    rejected: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -471,6 +473,8 @@ impl From<AdminOverviewContentNoticeStateCounts> for AdminOverviewContentNoticeS
     fn from(value: AdminOverviewContentNoticeStateCounts) -> Self {
         Self {
             submitted: value.submitted,
+            approved: value.approved,
+            rejected: value.rejected,
         }
     }
 }
@@ -694,7 +698,11 @@ mod tests {
                 },
             content_notices: AdminOverviewContentNotices {
                 total: 4,
-                by_state: AdminOverviewContentNoticeStateCounts { submitted: 4 },
+                by_state: AdminOverviewContentNoticeStateCounts {
+                    submitted: 2,
+                    approved: 1,
+                    rejected: 1,
+                },
             },
             parties_total: 2,
             ..Default::default()
@@ -746,7 +754,7 @@ mod tests {
                 },
                 "contentNotices": {
                     "total": 4,
-                    "byState": { "submitted": 4 }
+                    "byState": { "submitted": 2, "approved": 1, "rejected": 1 }
                 },
                 "parties": { "total": 2 },
                 "listingSources": {

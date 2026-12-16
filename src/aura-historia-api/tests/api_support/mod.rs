@@ -2174,6 +2174,21 @@ async fn test_state(
                     user_postgres::SqlxUserAdminReaderFactory::new(),
                 ),
             ),
+            Arc::new(
+                content_notice_service::use_cases::commands::decide_content_notice::DecideContentNoticeHandler::new(
+                    unit_of_work.clone(),
+                    content_notice_postgres::SqlxContentNoticeRepositoryFactory::new(),
+                    user_postgres::SqlxUserAdminReaderFactory::new(),
+                    content_notice_service::target_removal::ContentNoticeTargetRemovals::new(
+                        listing_source_postgres::SqlxListingSourceRepositoryFactory::new(),
+                        product_listing_postgres::SqlxListingSourceListingJobsFactory::new(),
+                        product_listing_postgres::SqlxProductListingRepositoryFactory::new(),
+                        product_listing_postgres::SqlxProductListingEventAppenderFactory::new(),
+                    ),
+                    notification_postgres::SqlxExternalEmailOutboxFactory::new(),
+                    content_notice_service::ports::SystemContentNoticeClock,
+                ),
+            ),
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_partnerships(partnerships_state)

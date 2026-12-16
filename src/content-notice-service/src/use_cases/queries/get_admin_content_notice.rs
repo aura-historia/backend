@@ -13,6 +13,7 @@ use application::{
 use content_notice_core::{
     additional_url::AdditionalUrls,
     content_notice::ContentNotice,
+    content_notice_decision::ContentNoticeDecision,
     content_notice_id::ContentNoticeId,
     content_notice_state::ContentNoticeState,
     content_notice_target::{ContentNoticeTarget, TargetSnapshot},
@@ -22,7 +23,10 @@ use content_notice_core::{
     submitter::Submitter,
     submitter_role::SubmitterRole,
 };
-use listing_source_core::{ListingIngestionMethod, ListingSourceName, ListingSourceSlugId};
+use listing_source_core::{
+    ListingIngestionMethod, ListingSourceLifecycle, ListingSourceName, ListingSourceSlugId,
+};
+pub use listing_source_service::ports::ListingSourceListingJobView;
 use product_listing_core::listing_lifecycle::ListingLifecycle;
 use time::OffsetDateTime;
 use user_service::ports::UserAdminReaderFactory;
@@ -43,6 +47,23 @@ pub struct AdminContentNoticeDetails {
     pub current_target: CurrentContentNoticeTarget,
     /// The delivery of the notice's receipt email; `None` only when no receipt was enqueued.
     pub receipt: Option<ContentNoticeEmailDelivery>,
+    /// The delivery of the email that told the notifier the decision; `None` while the notice is
+    /// undecided or when no decision email was enqueued.
+    pub decision_email: Option<ContentNoticeEmailDelivery>,
+    /// Where the removal of an approved notice stands now; `None` unless the notice is approved.
+    pub removal: Option<ContentNoticeRemovalStatus>,
+}
+
+/// The removal an approval applied, as it is now. An administrator can reinstate a withdrawn
+/// source or lift a takedown later, and an approval that found its target already removed or
+/// gone applied none.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ContentNoticeRemovalStatus {
+    /// Whether the target is withdrawn or taken down for this notice now.
+    pub in_force: bool,
+    /// The job that withdraws the listings of a source withdrawn for this notice; `None` for a
+    /// listing, and once the source is no longer withdrawn for this notice.
+    pub listing_job: Option<ListingSourceListingJobView>,
 }
 
 /// What a notice holds, as the admin detail shows it: everything that was submitted and the
@@ -60,6 +81,8 @@ pub struct AdminContentNoticeView {
     pub additional_urls: AdditionalUrls,
     pub submitter: Submitter,
     pub good_faith_statement_version: GoodFaithStatementVersion,
+    /// `None` while the notice is `SUBMITTED`.
+    pub decision: Option<ContentNoticeDecision>,
 }
 
 impl From<ContentNotice> for AdminContentNoticeView {
@@ -75,6 +98,7 @@ impl From<ContentNotice> for AdminContentNoticeView {
             additional_urls: notice.additional_urls().clone(),
             submitter: notice.submitter().clone(),
             good_faith_statement_version: notice.good_faith_statement_version(),
+            decision: notice.decision().cloned(),
         }
     }
 }
@@ -137,6 +161,7 @@ pub struct CurrentContentNoticeTarget {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CurrentListingSource {
     pub name: ListingSourceName,
+    pub lifecycle: ListingSourceLifecycle,
     pub slug_id: ListingSourceSlugId,
     pub ingestion_methods: Vec<ListingIngestionMethod>,
     /// Whether the operator holds an active partnership now, under the same rule as the public
@@ -461,6 +486,8 @@ mod tests {
                 product_listing: None,
             },
             receipt: None,
+            decision_email: None,
+            removal: None,
         }
     }
 

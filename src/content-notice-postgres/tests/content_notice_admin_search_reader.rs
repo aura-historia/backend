@@ -152,6 +152,23 @@ async fn begin(pool: &PgPool) -> SqlxTransaction {
 }
 
 /// Stores the notices with the given creation times and returns their IDs in seed order.
+/// Records a decision directly, as the decision use case stores it.
+async fn decide(pool: &PgPool, id: ContentNoticeId, state: &str) {
+    sqlx::query(
+        "UPDATE content_notices SET business_state = $2, decided_at = created, decided_by = $3,
+             decision_effect = CASE WHEN $2 = 'APPROVED' THEN 'REMOVED' END,
+             rejection_reason = CASE WHEN $2 = 'REJECTED' THEN 'Kein Verstoß.' END,
+             version = version + 1
+         WHERE content_notice_id = $1",
+    )
+    .bind(id.into_uuid())
+    .bind(state)
+    .bind(uuid::Uuid::now_v7())
+    .execute(pool)
+    .await
+    .unwrap();
+}
+
 async fn seed(pool: &PgPool, seeds: &[Seed]) -> Vec<ContentNoticeId> {
     let repository = SqlxContentNoticeRepositoryFactory::new();
     let mut transaction = begin(pool).await;
@@ -289,8 +306,31 @@ async fn should_apply_every_filter() {
     )
     .await;
     let [source_notice, listing_notice, reported_notice] = [ids[0], ids[1], ids[2]];
+    decide(&pool, source_notice, "APPROVED").await;
+    decide(&pool, reported_notice, "REJECTED").await;
 
     let cases = [
+        (
+            ContentNoticeSearch {
+                state: Some(ContentNoticeState::Submitted),
+                ..Default::default()
+            },
+            vec![listing_notice],
+        ),
+        (
+            ContentNoticeSearch {
+                state: Some(ContentNoticeState::Approved),
+                ..Default::default()
+            },
+            vec![source_notice],
+        ),
+        (
+            ContentNoticeSearch {
+                state: Some(ContentNoticeState::Rejected),
+                ..Default::default()
+            },
+            vec![reported_notice],
+        ),
         (
             ContentNoticeSearch::default(),
             vec![reported_notice, listing_notice, source_notice],

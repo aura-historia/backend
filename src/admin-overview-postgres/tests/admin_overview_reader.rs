@@ -1,7 +1,7 @@
 use admin_overview_postgres::SqlxAdminOverviewReaderFactory;
 use admin_overview_service::{
     ports::{AdminOverviewReader, AdminOverviewReaderFactory},
-    use_cases::get_admin_overview::AdminOverview,
+    use_cases::get_admin_overview::{AdminOverview, AdminOverviewContentNoticeStateCounts},
 };
 use application::transaction::{Transaction, UnitOfWork};
 use serde_json::json;
@@ -87,7 +87,7 @@ async fn seed_application(
     }
 }
 
-async fn seed_content_notice(pool: &sqlx::PgPool, listing_source_id: Uuid) {
+async fn seed_content_notice(pool: &sqlx::PgPool, listing_source_id: Uuid) -> Uuid {
     let content_notice_id = Uuid::now_v7();
     let result = sqlx::query(
             "INSERT INTO content_notices (content_notice_id, target_type, listing_source_id, listing_source_name, listing_source_partner, submitter_role, reason_category, submitter_name, submitter_email, submitter_language, good_faith_statement_version, submission_fingerprint, business_state) VALUES ($1, 'LISTING_SOURCE', $2, 'Admin overview source', false, 'PROVIDER', 'PROVIDER_OPT_OUT', 'Notifier', $3, 'en', 'GOOD_FAITH_V1', $4, 'SUBMITTED')",
@@ -100,6 +100,25 @@ async fn seed_content_notice(pool: &sqlx::PgPool, listing_source_id: Uuid) {
         .await;
     if let Err(error) = result {
         panic!("failed to seed content notice: {error}");
+    }
+    content_notice_id
+}
+
+/// Records a decision on a seeded notice as the decision use case stores it.
+async fn decide_content_notice(pool: &sqlx::PgPool, content_notice_id: Uuid, state: &str) {
+    let result = sqlx::query(
+        "UPDATE content_notices SET business_state = $2, decided_at = now(), decided_by = $3,
+             decision_effect = CASE WHEN $2 = 'APPROVED' THEN 'REMOVED' END,
+             rejection_reason = CASE WHEN $2 = 'REJECTED' THEN 'No infringement.' END
+         WHERE content_notice_id = $1",
+    )
+    .bind(content_notice_id)
+    .bind(state)
+    .bind(Uuid::now_v7())
+    .execute(pool)
+    .await;
+    if let Err(error) = result {
+        panic!("failed to decide content notice: {error}");
     }
 }
 
@@ -218,18 +237,28 @@ async fn should_aggregate_representative_authoritative_data() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_count_submitted_content_notices() {
+async fn should_count_open_content_notices_apart_from_decided_ones() {
     let pool = get_postgres_client().await;
     let party_id = seed_party(&pool).await;
     let listing_source_id = seed_listing_source(&pool, party_id, SourceSeed::DEALER).await;
     seed_content_notice(&pool, listing_source_id).await;
-    seed_content_notice(&pool, listing_source_id).await;
+    let approved = seed_content_notice(&pool, listing_source_id).await;
+    let rejected = seed_content_notice(&pool, Uuid::now_v7()).await;
     seed_content_notice(&pool, Uuid::now_v7()).await;
+    decide_content_notice(&pool, approved, "APPROVED").await;
+    decide_content_notice(&pool, rejected, "REJECTED").await;
 
     let overview = read_overview().await;
 
-    assert_eq!(3, overview.content_notices.total);
-    assert_eq!(3, overview.content_notices.by_state.submitted);
+    assert_eq!(4, overview.content_notices.total);
+    assert_eq!(
+        AdminOverviewContentNoticeStateCounts {
+            submitted: 2,
+            approved: 1,
+            rejected: 1,
+        },
+        overview.content_notices.by_state
+    );
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]

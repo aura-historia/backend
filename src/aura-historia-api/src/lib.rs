@@ -104,6 +104,8 @@ use content_notice_postgres::{
     SqlxContentNoticeTargetReaderFactory,
 };
 use content_notice_service::ports::SystemContentNoticeClock;
+use content_notice_service::target_removal::ContentNoticeTargetRemovals;
+use content_notice_service::use_cases::commands::decide_content_notice::DecideContentNoticeHandler;
 use content_notice_service::use_cases::commands::submit_content_notice::SubmitContentNoticeHandler;
 use embedding::VertexAiEmbeddingConfig;
 use notification_postgres::{
@@ -1895,6 +1897,19 @@ async fn app_state_from_config_and_runtime(
         SqlxContentNoticeDetailsReaderFactory::new(),
         SqlxUserAdminReaderFactory::new(),
     );
+    let decide_content_notice = DecideContentNoticeHandler::new(
+        unit_of_work.clone(),
+        SqlxContentNoticeRepositoryFactory::new(),
+        SqlxUserAdminReaderFactory::new(),
+        ContentNoticeTargetRemovals::new(
+            SqlxListingSourceRepositoryFactory::new(),
+            product_listing_postgres::SqlxListingSourceListingJobsFactory::new(),
+            SqlxProductListingRepositoryFactory::new(),
+            SqlxProductListingEventAppenderFactory::new(),
+        ),
+        SqlxExternalEmailOutboxFactory::new(),
+        SystemContentNoticeClock,
+    );
     let list_admin_partnerships = ListAdminPartnershipsHandler::new(
         unit_of_work.clone(),
         SqlxPartnershipSearchReaderFactory::new(),
@@ -2507,6 +2522,7 @@ async fn app_state_from_config_and_runtime(
             )),
             Arc::new(list_admin_content_notices),
             Arc::new(get_admin_content_notice),
+            Arc::new(decide_content_notice),
             Arc::clone(&authenticator) as Arc<dyn TokenAuthenticator>,
         ))
         .with_partnerships(partnerships_state)

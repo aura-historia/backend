@@ -12,7 +12,9 @@ serde-email = { workspace = true }
 strum = { workspace = true }
 strum_macros = { workspace = true }
 thiserror = { workspace = true }
+time = { workspace = true }
 url = { workspace = true }
+user-core = { workspace = true }
 
 [dev-dependencies]
 uuid = { workspace = true }

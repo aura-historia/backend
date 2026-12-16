@@ -1,19 +1,82 @@
+use crate::listing_sources::types::ListingSourceListingJobData;
 use content_notice_core::{
+    content_notice_decision::{ContentNoticeDecision, ContentNoticeDecisionOutcome},
     content_notice_id::ContentNoticeId,
     content_notice_target::{ContentNoticeTarget, TargetSnapshot},
     submitter::Submitter,
 };
-use content_notice_service::use_cases::queries::{
-    get_admin_content_notice::{
-        AdminContentNoticeDetails, ContentNoticeEmailDelivery, CurrentContentNoticeTarget,
-        CurrentListingSource, CurrentProductListing,
+use content_notice_service::use_cases::{
+    commands::decide_content_notice::DecideContentNoticeResult,
+    queries::{
+        get_admin_content_notice::{
+            AdminContentNoticeDetails, ContentNoticeEmailDelivery, ContentNoticeRemovalStatus,
+            CurrentContentNoticeTarget, CurrentListingSource, CurrentProductListing,
+        },
+        list_admin_content_notices::ContentNoticeSummary,
     },
-    list_admin_content_notices::ContentNoticeSummary,
 };
-use listing_source_core::{ListingIngestionMethod, ListingSourceId};
+use listing_source_core::{ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle};
 use product_listing_core::product_listing_id::ProductListingId;
 use serde::Serialize;
 use time::OffsetDateTime;
+use user_core::user_id::UserId;
+
+/// The answer to a decision: the decided notice's state, the version a later read sees and the
+/// recorded decision. It can carry the rejection reason, so it deliberately has no `Debug`.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct DecidedContentNoticeData {
+    content_notice_id: ContentNoticeId,
+    state: &'static str,
+    version: u64,
+    decision: ContentNoticeDecisionData,
+}
+
+impl From<DecideContentNoticeResult> for DecidedContentNoticeData {
+    fn from(result: DecideContentNoticeResult) -> Self {
+        Self {
+            content_notice_id: result.content_notice_id,
+            state: result.state.as_str(),
+            version: result.version.into_inner(),
+            decision: result.decision.into(),
+        }
+    }
+}
+
+/// An administrator's final decision. An approval names what the removal found when it was
+/// decided; a rejection carries the reason sent to the notifier.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ContentNoticeDecisionData {
+    outcome: &'static str,
+    #[serde(with = "time::serde::rfc3339")]
+    decided_at: OffsetDateTime,
+    decided_by: UserId,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removal_effect: Option<&'static str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    rejection_reason: Option<String>,
+}
+
+impl From<ContentNoticeDecision> for ContentNoticeDecisionData {
+    fn from(decision: ContentNoticeDecision) -> Self {
+        let (outcome, removal_effect, rejection_reason) = match decision.outcome {
+            ContentNoticeDecisionOutcome::Approved { effect } => {
+                ("APPROVED", Some(effect.as_str()), None)
+            }
+            ContentNoticeDecisionOutcome::Rejected { reason } => {
+                ("REJECTED", None, Some(String::from(reason)))
+            }
+        };
+        Self {
+            outcome,
+            decided_at: decision.decided_at,
+            decided_by: decision.decided_by,
+            removal_effect,
+            rejection_reason,
+        }
+    }
+}
 
 /// Admin review queue row. It carries the submitter's name and email, so it deliberately has
 /// no `Debug`.
@@ -114,6 +177,16 @@ pub(super) struct AdminContentNoticeDetailsData {
     /// Omitted only when no receipt was enqueued, as for a notice without an email address.
     #[serde(skip_serializing_if = "Option::is_none")]
     receipt: Option<EmailDeliveryData>,
+    /// Present exactly once the notice is decided.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision: Option<ContentNoticeDecisionData>,
+    /// Omitted while the notice is undecided and when no decision email was enqueued, as for a
+    /// notice without an email address.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    decision_email: Option<EmailDeliveryData>,
+    /// Present exactly for an approved notice.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    removal: Option<RemovalData>,
 }
 
 /// The delivery of an email to the notifier.
@@ -127,6 +200,29 @@ struct EmailDeliveryData {
         skip_serializing_if = "Option::is_none"
     )]
     delivered_at: Option<OffsetDateTime>,
+}
+
+/// Where the removal of an approved notice stands now: an administrator can reinstate the source
+/// or lift the takedown later.
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct RemovalData {
+    in_force: bool,
+    /// The job that withdraws the listings of a source withdrawn for this notice, while it is.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    listing_job: Option<ListingSourceListingJobData>,
+}
+
+impl From<ContentNoticeRemovalStatus> for RemovalData {
+    fn from(removal: ContentNoticeRemovalStatus) -> Self {
+        Self {
+            in_force: removal.in_force,
+            // A job is reported only while the source is withdrawn for this notice.
+            listing_job: removal.listing_job.map(|job| {
+                ListingSourceListingJobData::new(ListingSourceLifecycle::Withdrawn, job)
+            }),
+        }
+    }
 }
 
 #[derive(Serialize)]
@@ -172,6 +268,7 @@ impl<T> CurrentData<T> {
 #[serde(rename_all = "camelCase")]
 struct CurrentListingSourceData {
     name: String,
+    lifecycle: &'static str,
     slug_id: String,
     ingestion_methods: Vec<&'static str>,
     partner: bool,
@@ -218,16 +315,19 @@ impl From<AdminContentNoticeDetails> for AdminContentNoticeDetailsData {
             submitter: (&notice.submitter).into(),
             good_faith_statement: notice.good_faith_statement_version.as_str(),
             receipt: details.receipt.map(EmailDeliveryData::from),
+            decision: notice.decision.map(ContentNoticeDecisionData::from),
+            decision_email: details.decision_email.map(EmailDeliveryData::from),
+            removal: details.removal.map(RemovalData::from),
         }
     }
 }
 
 impl From<ContentNoticeEmailDelivery> for EmailDeliveryData {
-    fn from(receipt: ContentNoticeEmailDelivery) -> Self {
+    fn from(delivery: ContentNoticeEmailDelivery) -> Self {
         Self {
-            status: receipt.status.as_str(),
-            attempts: receipt.attempts,
-            delivered_at: receipt.delivered_at,
+            status: delivery.status.as_str(),
+            attempts: delivery.attempts,
+            delivered_at: delivery.delivered_at,
         }
     }
 }
@@ -266,6 +366,7 @@ impl From<CurrentListingSource> for CurrentListingSourceData {
     fn from(source: CurrentListingSource) -> Self {
         Self {
             name: source.name.as_ref().to_owned(),
+            lifecycle: source.lifecycle.as_str(),
             slug_id: source.slug_id.as_ref().to_owned(),
             ingestion_methods: source
                 .ingestion_methods
@@ -415,9 +516,15 @@ mod tests {
             submitter::{SubmitterEmail, SubmitterName},
             submitter_role::SubmitterRole,
         };
+        use content_notice_core::{
+            content_notice_decision::ContentNoticeRemovalEffect,
+            content_notice_state::ContentNoticeState, rejection_reason::RejectionReason,
+        };
         use content_notice_service::{
             ports::ContentNoticeStorageVersion,
-            use_cases::queries::get_admin_content_notice::ContentNoticeEmailStatus,
+            use_cases::queries::get_admin_content_notice::{
+                ContentNoticeEmailStatus, ListingSourceListingJobView,
+            },
         };
         use listing_source_core::{ListingSourceName, ListingSourceSlugId};
         use localization::Language;
@@ -478,12 +585,15 @@ mod tests {
                 updated: datetime!(2026-11-14 08:00 UTC),
                 current_target,
                 receipt: None,
+                decision_email: None,
+                removal: None,
             }
         }
 
         fn current_source() -> CurrentListingSource {
             CurrentListingSource {
                 name: ListingSourceName::try_from("Antik Shop GmbH").unwrap(),
+                lifecycle: ListingSourceLifecycle::Active,
                 slug_id: ListingSourceSlugId::raw("antik-shop").unwrap(),
                 ingestion_methods: vec![ListingIngestionMethod::WebCrawl],
                 partner: true,
@@ -535,6 +645,7 @@ mod tests {
                         "listingSource": {
                             "exists": true,
                             "name": "Antik Shop GmbH",
+                            "lifecycle": "ACTIVE",
                             "slugId": "antik-shop",
                             "ingestionMethods": ["WEB_CRAWL"],
                             "partner": true,
@@ -639,6 +750,158 @@ mod tests {
                     "productListing": {"exists": false},
                 }),
                 gone_listing["currentTarget"]
+            );
+        }
+        fn decided(
+            outcome: ContentNoticeDecisionOutcome,
+            state: ContentNoticeState,
+        ) -> AdminContentNoticeDetails {
+            let mut details = details(
+                ContentNoticeTarget::ListingSource {
+                    listing_source_id: ListingSourceId::new(),
+                },
+                CurrentContentNoticeTarget {
+                    listing_source: Some(current_source()),
+                    product_listing: None,
+                },
+            );
+            details.notice.state = state;
+            details.notice.decision = Some(ContentNoticeDecision {
+                outcome,
+                decided_at: datetime!(2026-12-16 09:15:30.25 UTC),
+                decided_by: UserId::new(),
+            });
+            details.decision_email = Some(ContentNoticeEmailDelivery {
+                status: ContentNoticeEmailStatus::Pending,
+                attempts: 0,
+                delivered_at: None,
+            });
+            details
+        }
+
+        #[test]
+        fn should_serialize_an_approval_with_its_removal_and_the_progress_of_its_listing_job() {
+            let mut approved = decided(
+                ContentNoticeDecisionOutcome::Approved {
+                    effect: ContentNoticeRemovalEffect::Removed,
+                },
+                ContentNoticeState::Approved,
+            );
+            approved.removal = Some(ContentNoticeRemovalStatus {
+                in_force: true,
+                listing_job: Some(ListingSourceListingJobView {
+                    scheduled: datetime!(2026-12-16 09:15:30.25 UTC),
+                    total: Some(120),
+                    processed: 40,
+                    changed: 38,
+                    failed_attempts: 0,
+                    completed: None,
+                }),
+            });
+            let decided_by = approved.notice.decision.as_ref().unwrap().decided_by;
+
+            let data = serialize(approved);
+
+            assert_eq!(json!("APPROVED"), data["state"]);
+            assert_eq!(
+                json!({
+                    "outcome": "APPROVED",
+                    "decidedAt": "2026-12-16T09:15:30.25Z",
+                    "decidedBy": decided_by.to_string(),
+                    "removalEffect": "REMOVED",
+                }),
+                data["decision"]
+            );
+            assert_eq!(
+                json!({"status": "PENDING", "attempts": 0}),
+                data["decisionEmail"]
+            );
+            assert_eq!(
+                json!({
+                    "inForce": true,
+                    "listingJob": {
+                        "action": "WITHDRAW_LISTINGS",
+                        "state": "RUNNING",
+                        "processed": 40,
+                        "changed": 38,
+                        "total": 120,
+                        "failedAttempts": 0,
+                        "scheduledAt": "2026-12-16T09:15:30.25Z",
+                    },
+                }),
+                data["removal"]
+            );
+        }
+
+        #[test]
+        fn should_serialize_a_rejection_with_its_reason_and_without_a_removal() {
+            let data = serialize(decided(
+                ContentNoticeDecisionOutcome::Rejected {
+                    reason: RejectionReason::try_from("Das Foto ist gemeinfrei.\nEs bleibt.")
+                        .unwrap(),
+                },
+                ContentNoticeState::Rejected,
+            ));
+
+            assert_eq!(json!("REJECTED"), data["decision"]["outcome"]);
+            assert_eq!(
+                json!("Das Foto ist gemeinfrei.\nEs bleibt."),
+                data["decision"]["rejectionReason"]
+            );
+            assert!(data["decision"].get("removalEffect").is_none(), "{data}");
+            assert!(data.get("removal").is_none(), "{data}");
+        }
+
+        #[test]
+        fn should_omit_decision_fields_of_an_undecided_notice() {
+            let data = serialize(details(
+                ContentNoticeTarget::ListingSource {
+                    listing_source_id: ListingSourceId::new(),
+                },
+                CurrentContentNoticeTarget {
+                    listing_source: None,
+                    product_listing: None,
+                },
+            ));
+
+            for field in ["decision", "decisionEmail", "removal"] {
+                assert!(data.get(field).is_none(), "{field}: {data}");
+            }
+        }
+
+        #[test]
+        fn should_answer_a_decision_with_the_state_version_and_decision() {
+            let content_notice_id = ContentNoticeId::new();
+            let decided_by = UserId::new();
+
+            let data =
+                serde_json::to_value(DecidedContentNoticeData::from(DecideContentNoticeResult {
+                    content_notice_id,
+                    state: ContentNoticeState::Approved,
+                    version: ContentNoticeStorageVersion::INITIAL.next(),
+                    decision: ContentNoticeDecision {
+                        outcome: ContentNoticeDecisionOutcome::Approved {
+                            effect: ContentNoticeRemovalEffect::TargetNotFound,
+                        },
+                        decided_at: datetime!(2026-12-16 09:15 UTC),
+                        decided_by,
+                    },
+                }))
+                .unwrap();
+
+            assert_eq!(
+                json!({
+                    "contentNoticeId": content_notice_id.to_string(),
+                    "state": "APPROVED",
+                    "version": 2,
+                    "decision": {
+                        "outcome": "APPROVED",
+                        "decidedAt": "2026-12-16T09:15:00Z",
+                        "decidedBy": decided_by.to_string(),
+                        "removalEffect": "TARGET_NOT_FOUND",
+                    },
+                }),
+                data
             );
         }
     }

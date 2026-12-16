@@ -16046,8 +16046,8 @@ paths:
         Delegated Aura access tokens require `content-notices:read`; missing scope returns `403 FORBIDDEN`.
         Lists content notices for authenticated administrators with the `ADMIN` role, newest first by default.
 
-        `targetType`, `reasonCategory` and `submitterRole` match one exact canonical value each.
-        `listingSourceId` matches notices about the ListingSource itself and about any of its
+        `state`, `targetType`, `reasonCategory` and `submitterRole` match one exact canonical value
+        each; `state=SUBMITTED` is the open review queue. `listingSourceId` matches notices about the ListingSource itself and about any of its
         ProductListings; `productListingId` matches notices about that ProductListing. `created`
         accepts an inclusive RFC3339 range using `min` and `max` query members. There are no filters
         on the submitter's name or email, the explanation or the URLs, so personal data stays out of
@@ -16072,6 +16072,13 @@ paths:
         - BearerAuth: []
         - AccessTokenAuth: []
       parameters:
+        - name: state
+          in: query
+          required: false
+          description: Optional business state filter. `SUBMITTED` lists the notices still to decide.
+          schema:
+            $ref: "#/components/schemas/ContentNoticeStateData"
+          example: SUBMITTED
         - name: targetType
           in: query
           required: false
@@ -16375,12 +16382,21 @@ paths:
           name, email and language, and the confirmed good-faith statement version.
         - `targetSnapshot`: the target as it was at submission. It never changes.
         - `currentTarget`: the target as it is now, read with the notice. `listingSource` tells
-          whether the ListingSource still exists and, while it does, its current name, slug (for
-          the public shop page), ingestion methods and partner status under the same rule as the
-          public ListingSource details. `productListing` is present only for `PRODUCT_LISTING`
+          whether the ListingSource still exists and, while it does, its current name, lifecycle,
+          slug (for the public shop page), ingestion methods and partner status under the same
+          rule as the public ListingSource details. `productListing` is present only for `PRODUCT_LISTING`
           targets and tells whether the ProductListing still exists and its lifecycle. A target
           that no longer exists has `exists: false` and no other fields; the notice itself is
           still returned.
+        - `receipt` and `decisionEmail`: the delivery of the receipt and of the decision email to
+          the submitter, each omitted when that email was not enqueued, which is always the case
+          for a notice without an email address.
+        - `decision`: present exactly once the notice is `APPROVED` or `REJECTED`.
+        - `removal`: present exactly for an `APPROVED` notice. `inForce` tells whether the
+          ListingSource is still withdrawn, or the ProductListing still taken down, for this notice;
+          an administrator can reinstate or lift it later and the decision stays. While a
+          ListingSource is withdrawn for this notice, `listingJob` reports the progress of the job
+          that withdraws its listings.
 
         `explanation` is omitted when the notice has none (`PROVIDER_OPT_OUT`); the
         `productListing*` snapshot fields are omitted for `LISTING_SOURCE` targets. An unknown
@@ -16602,6 +16618,289 @@ paths:
                     title: Service Unavailable
                     error: CONTENT_NOTICE_TEMPORARILY_UNAVAILABLE
                     detail: Content notices are temporarily unavailable.
+                authentication:
+                  summary: Authentication is temporarily unavailable
+                  value:
+                    status: 503
+                    title: Service Unavailable
+                    error: AUTH_TEMPORARILY_UNAVAILABLE
+  /v1/admin/content-notices/{contentNoticeId}/decision:
+    post:
+      summary: Approve or reject a content notice
+      description: |
+        Delegated Aura access tokens require `content-notices:write`; missing scope returns `403 FORBIDDEN`.
+        Records an authenticated administrator's final decision on a `SUBMITTED` notice. Only a
+        person decides: service and system principals are refused. Role and scope are checked
+        inside the decision's transaction.
+
+        - `APPROVED` removes the target in the same transaction: a `LISTING_SOURCE` target is
+          withdrawn and a `PRODUCT_LISTING` target is taken down, both with reason
+          `CONTENT_NOTICE` and this notice's ID. `decision.removalEffect` records what the removal
+          found: `REMOVED`; `ALREADY_REMOVED` when the target was already withdrawn or taken down
+          for another reason, which stays; `TARGET_NOT_FOUND` when the target no longer exists.
+        - `REJECTED` changes only the notice and requires `rejectionReason`, which is sent to the
+          submitter. It is refused for `APPROVED`.
+        - A notice with a submitter email address also gets the decision email in the same
+          transaction; its delivery appears as `decisionEmail` in `adminGetContentNotice`.
+
+        A decision is final: deciding a decided notice returns `409 CONTENT_NOTICE_ALREADY_DECIDED`
+        whatever `expectedVersion` says. A stale `expectedVersion`, or a target changed while the
+        decision ran, returns `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT` and nothing is decided.
+        Responses, including errors, always use `Cache-Control: no-store` because they can carry
+        the rejection reason.
+      operationId: adminDecideContentNotice
+      tags:
+        - ContentNotices
+      security:
+        - BearerAuth: []
+        - AccessTokenAuth: []
+      parameters:
+        - name: contentNoticeId
+          in: path
+          required: true
+          description: ContentNotice ID (prefix `ntc`).
+          schema:
+            type: string
+          example: ntc_01h455vb4pex5vy7enb1p677vn
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DecideContentNoticeData"
+            examples:
+              approve:
+                summary: Approve and remove the target
+                value:
+                  outcome: APPROVED
+                  expectedVersion: 1
+              reject:
+                summary: Reject with a reason for the submitter
+                value:
+                  outcome: REJECTED
+                  rejectionReason: Die Angaben belegen keine Rechtsverletzung.
+                  expectedVersion: 1
+      responses:
+        "200":
+          description: Content notice decided.
+          headers:
+            Cache-Control:
+              description: Responses are never stored because they can carry the rejection reason.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DecidedContentNoticeData"
+              examples:
+                approved:
+                  summary: An approved notice whose listing was taken down
+                  value:
+                    contentNoticeId: ntc_01h455vb4pex5vy7enb1p677vn
+                    state: APPROVED
+                    version: 2
+                    decision:
+                      outcome: APPROVED
+                      decidedAt: "2026-12-16T09:15:30.123456Z"
+                      decidedBy: usr_01h455vb4pex5vy7enb1p677vq
+                      removalEffect: REMOVED
+                rejected:
+                  summary: A rejected notice
+                  value:
+                    contentNoticeId: ntc_01h455vb4pex5vy7enb1p677vp
+                    state: REJECTED
+                    version: 2
+                    decision:
+                      outcome: REJECTED
+                      decidedAt: "2026-12-16T09:15:30.123456Z"
+                      decidedBy: usr_01h455vb4pex5vy7enb1p677vq
+                      rejectionReason: Die Angaben belegen keine Rechtsverletzung.
+        "400":
+          description: Bad request - invalid ContentNotice ID or decision body.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                invalid_body:
+                  summary: Malformed JSON, an unknown field, an unknown outcome or an oversized body
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: BAD_BODY_VALUE
+                invalid_id:
+                  summary: Malformed ContentNotice ID
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: INVALID_OBJECT_ID
+                    source:
+                      field: contentNoticeId
+                      type: PATH
+                    detail: must be a valid ContentNotice ID
+                reason_required:
+                  summary: A rejection without a reason
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: CONTENT_NOTICE_INVALID_FIELD
+                    source:
+                      field: /rejectionReason
+                      type: BODY
+                    detail: rejectionReason is required when rejecting.
+                reason_refused:
+                  summary: An approval with a reason
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: CONTENT_NOTICE_INVALID_FIELD
+                    source:
+                      field: /rejectionReason
+                      type: BODY
+                    detail: rejectionReason must be omitted when approving.
+                invalid_version:
+                  summary: A version below 1 or beyond the stored range
+                  value:
+                    status: 400
+                    title: Bad Request
+                    error: CONTENT_NOTICE_INVALID_FIELD
+                    source:
+                      field: /expectedVersion
+                      type: BODY
+                    detail: expectedVersion must be a positive version.
+        "401":
+          description: Unauthorized - invalid or missing bearer credentials.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                status: 401
+                title: Unauthorized
+                error: INVALID_CREDENTIALS
+        "403":
+          description: Forbidden - this endpoint requires a person with the ADMIN role and, for delegated access tokens, the `content-notices:write` scope.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                status: 403
+                title: Forbidden
+                error: FORBIDDEN
+                detail: Operation is not permitted.
+        "404":
+          description: The content notice does not exist.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              example:
+                status: 404
+                title: Not Found
+                error: CONTENT_NOTICE_NOT_FOUND
+                detail: Content notice was not found.
+        "409":
+          description: Conflict - the notice is already decided, or it or its target changed since `expectedVersion` was read.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                already_decided:
+                  summary: The notice is already decided
+                  value:
+                    status: 409
+                    title: Conflict
+                    error: CONTENT_NOTICE_ALREADY_DECIDED
+                    detail: Content notice is already decided; a decision is final.
+                concurrency_conflict:
+                  summary: A stale version, or a target changed concurrently
+                  value:
+                    status: 409
+                    title: Conflict
+                    error: CONTENT_NOTICE_CONCURRENCY_CONFLICT
+                    source:
+                      field: /expectedVersion
+                      type: BODY
+                    detail: Content notice or its target changed since it was read.
+        "500":
+          description: Internal authentication failure, or the stored notice could not be read or decided.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                content_notice:
+                  summary: The stored notice could not be read or decided
+                  value:
+                    status: 500
+                    title: Internal Server Error
+                    error: CONTENT_NOTICE_INTERNAL_ERROR
+                    detail: Content notice decision failed internally.
+                authentication:
+                  summary: Authentication failed internally
+                  value:
+                    status: 500
+                    title: Internal Server Error
+                    error: AUTH_INTERNAL_ERROR
+        "503":
+          description: Authentication, admin authorization, content notice storage, the removal or the decision email is temporarily unavailable. Nothing is decided.
+          headers:
+            Cache-Control:
+              description: Error responses are never stored.
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                content_notice:
+                  summary: The decision could not be stored right now
+                  value:
+                    status: 503
+                    title: Service Unavailable
+                    error: CONTENT_NOTICE_TEMPORARILY_UNAVAILABLE
+                    detail: Content notice could not be decided right now.
                 authentication:
                   summary: Authentication is temporarily unavailable
                   value:
@@ -25875,6 +26174,7 @@ components:
         - partnerships:write
         - admin-overview:read
         - content-notices:read
+        - content-notices:write
         - search-filters:read
         - notifications:read
         - notifications:write
@@ -29667,11 +29967,13 @@ components:
     AdminOverviewContentNoticeStateCountsData:
       type: object
       description: >-
-        Notices per business state. Every notice is `SUBMITTED` until decision states exist;
-        later states are added as new keys, so clients must ignore unknown keys.
-      required: [submitted]
+        Notices per business state: `submitted` counts the open notices, `approved` and `rejected`
+        the decided ones. Later states are added as new keys, so clients must ignore unknown keys.
+      required: [submitted, approved, rejected]
       properties:
         submitted: { type: integer, format: int64, minimum: 0 }
+        approved: { type: integer, format: int64, minimum: 0 }
+        rejected: { type: integer, format: int64, minimum: 0 }
     AdminOverviewListingSourcesData:
       type: object
       description: "methodAssignments counts source-method rows and need not sum to total."
@@ -30117,11 +30419,46 @@ components:
             which is always the case for a notice without an email address.
           allOf:
             - $ref: "#/components/schemas/AdminContentNoticeReceiptData"
+        decision:
+          description: The final decision. Present exactly when `state` is `APPROVED` or `REJECTED`.
+          allOf:
+            - $ref: "#/components/schemas/ContentNoticeDecisionData"
+        decisionEmail:
+          description: >-
+            The delivery of the decision email to the submitter. Omitted while the notice is
+            `SUBMITTED` and when no decision email was enqueued, which is always the case for a notice
+            without an email address.
+          allOf:
+            - $ref: "#/components/schemas/AdminContentNoticeReceiptData"
+        removal:
+          description: Where the removal of the target stands now. Present exactly when `state` is `APPROVED`.
+          allOf:
+            - $ref: "#/components/schemas/AdminContentNoticeRemovalData"
+    AdminContentNoticeRemovalData:
+      type: object
+      description: >-
+        The removal an approval applied. An administrator can reinstate the ListingSource or lift the
+        takedown later; the decision stays.
+      required:
+        - inForce
+      properties:
+        inForce:
+          type: boolean
+          description: >-
+            Whether the ListingSource is withdrawn, or the ProductListing taken down, for this notice now.
+            `false` when the approval found the target already removed for another reason or gone, and
+            after a reinstatement or lifted takedown.
+        listingJob:
+          description: >-
+            Progress of the job that withdraws the ListingSource's listings (`WITHDRAW_LISTINGS`).
+            Present only while a ListingSource target is withdrawn for this notice.
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceListingJobData"
     AdminContentNoticeReceiptData:
       type: object
       description: |
-        Where the receipt email to the submitter stands. `FAILED` means it was not delivered and will not be
-        retried; answer the submitter from the contact mailbox.
+        Where an email to the submitter, the receipt or the decision email, stands. `FAILED` means it was not
+        delivered and will not be retried; answer the submitter from the contact mailbox.
       required:
         - status
         - attempts
@@ -30132,7 +30469,7 @@ components:
             `PENDING`: waiting for its first or next attempt. `PROCESSING`: an attempt is in progress or its outcome
             is uncertain. `DELIVERED`: accepted by the email provider. `FAILED`: permanently undeliverable, for
             example rejected by the email provider; it is not retried. Both `PENDING` and `PROCESSING` normally pass
-            within minutes; a receipt whose delivery job was dead-lettered (which alarms) keeps its status until
+            within minutes; an email whose delivery job was dead-lettered (which alarms) keeps its status until
             the job is redriven.
           enum:
             - PENDING
@@ -30147,7 +30484,7 @@ components:
         deliveredAt:
           type: string
           format: date-time
-          description: When the email provider accepted the receipt. Present exactly when `status` is `DELIVERED`.
+          description: When the email provider accepted the email. Present exactly when `status` is `DELIVERED`.
     AdminContentNoticeTargetSnapshotData:
       type: object
       description: The target as it was at submission. It never changes.
@@ -30193,6 +30530,10 @@ components:
         name:
           type: string
           description: Current name. Present exactly when `exists` is `true`.
+        lifecycle:
+          description: Current lifecycle; `WITHDRAWN` hides the ListingSource and its listings. Present exactly when `exists` is `true`.
+          allOf:
+            - $ref: "#/components/schemas/ListingSourceLifecycleData"
         slugId:
           type: string
           description: Current slug, which links to the public ListingSource page. Present exactly when `exists` is `true`.
@@ -30256,9 +30597,79 @@ components:
         - PRODUCT_LISTING
     ContentNoticeStateData:
       type: string
-      description: Every notice is `SUBMITTED` until decisions exist.
+      description: >-
+        `SUBMITTED` until an administrator decides the notice; `APPROVED` and `REJECTED` are final.
       enum:
         - SUBMITTED
+        - APPROVED
+        - REJECTED
+    DecideContentNoticeData:
+      type: object
+      additionalProperties: false
+      required: [outcome, expectedVersion]
+      properties:
+        outcome:
+          type: string
+          enum: [APPROVED, REJECTED]
+        rejectionReason:
+          type: string
+          minLength: 1
+          maxLength: 5000
+          description: >-
+            The reason sent to the submitter. Required for `REJECTED` and refused for `APPROVED`.
+            Trimmed; line breaks and tabs are allowed, other control characters are not. The length
+            counts characters after trimming.
+        expectedVersion:
+          type: integer
+          format: int64
+          minimum: 1
+          description: The `version` of the administrator detail.
+    DecidedContentNoticeData:
+      type: object
+      required: [contentNoticeId, state, version, decision]
+      properties:
+        contentNoticeId:
+          type: string
+          description: ContentNotice ID (prefix `ntc`).
+          example: ntc_01h455vb4pex5vy7enb1p677vn
+        state:
+          type: string
+          enum: [APPROVED, REJECTED]
+        version:
+          type: integer
+          format: int64
+          minimum: 2
+          description: Version of the decided notice, as a later detail read returns it.
+        decision:
+          $ref: "#/components/schemas/ContentNoticeDecisionData"
+    ContentNoticeDecisionData:
+      type: object
+      description: >-
+        An administrator's final decision. No automated means decide. Contains personal data when a
+        rejection reason quotes it.
+      required: [outcome, decidedAt, decidedBy]
+      properties:
+        outcome:
+          type: string
+          enum: [APPROVED, REJECTED]
+        decidedAt:
+          type: string
+          format: date-time
+        decidedBy:
+          type: string
+          description: User ID of the deciding administrator.
+          example: usr_01h455vb4pex5vy7enb1p677vq
+        removalEffect:
+          type: string
+          enum: [REMOVED, ALREADY_REMOVED, TARGET_NOT_FOUND]
+          description: >-
+            What the approval's removal found. `REMOVED`: this decision withdrew the ListingSource or
+            took the ProductListing down. `ALREADY_REMOVED`: it already was, for another reason that
+            stays. `TARGET_NOT_FOUND`: the target no longer existed. Present exactly when `outcome` is
+            `APPROVED`.
+        rejectionReason:
+          type: string
+          description: The reason sent to the submitter. Present exactly when `outcome` is `REJECTED`.
     ListingSourceReferenceData:
       type: object
       required:

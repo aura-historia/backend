@@ -2,9 +2,15 @@
 
 use application::operation_context::OperationContext;
 use content_notice_service::use_cases::{
-    commands::submit_content_notice::{
-        SubmitContentNoticeCommand, SubmitContentNoticeError, SubmitContentNoticeResult,
-        SubmitContentNoticeUseCase,
+    commands::{
+        decide_content_notice::{
+            DecideContentNoticeCommand, DecideContentNoticeError, DecideContentNoticeResult,
+            DecideContentNoticeUseCase,
+        },
+        submit_content_notice::{
+            SubmitContentNoticeCommand, SubmitContentNoticeError, SubmitContentNoticeResult,
+            SubmitContentNoticeUseCase,
+        },
     },
     queries::{
         get_admin_content_notice::{
@@ -51,5 +57,16 @@ impl GetAdminContentNoticeUseCase for Unused {
         _: GetAdminContentNoticeRequest,
     ) -> Result<AdminContentNoticeDetails, GetAdminContentNoticeError> {
         unreachable!("this test does not read notice details")
+    }
+}
+
+#[async_trait::async_trait]
+impl DecideContentNoticeUseCase for Unused {
+    async fn execute(
+        &self,
+        _: &OperationContext,
+        _: DecideContentNoticeCommand,
+    ) -> Result<DecideContentNoticeResult, DecideContentNoticeError> {
+        unreachable!("this test does not decide notices")
     }
 }

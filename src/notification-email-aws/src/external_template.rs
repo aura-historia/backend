@@ -4,7 +4,8 @@
 use crate::template_mapping::{EmailLanguage, EmailTemplateType, FrontendLinks};
 use content_notice_core::reason_category::ReasonCategory;
 use notification_core::external_email::{
-    ContentNoticeEmailTarget, ContentNoticeReceipt, ExternalEmailContent, NewsletterConfirmation,
+    ContentNoticeDecisionEmail, ContentNoticeEmailTarget, ContentNoticeReceipt,
+    ContentNoticeRejectionEmail, ExternalEmailContent, NewsletterConfirmation,
 };
 use notification_service::ports::notification_delivery_repository::ExternalEmailDeliverySource;
 use serde_json::{Value, json};
@@ -16,6 +17,8 @@ use user_core::newsletter_confirmation::{
 pub(crate) const fn external_template_type(content: &ExternalEmailContent) -> EmailTemplateType {
     match content {
         ExternalEmailContent::ContentNoticeReceipt(_) => EmailTemplateType::ContentNoticeReceipt,
+        ExternalEmailContent::ContentNoticeApproved(_) => EmailTemplateType::ContentNoticeApproved,
+        ExternalEmailContent::ContentNoticeRejected(_) => EmailTemplateType::ContentNoticeRejected,
         ExternalEmailContent::NewsletterConfirmation(_) => {
             EmailTemplateType::NewsletterConfirmation
         }
@@ -39,6 +42,12 @@ pub(crate) fn external_template_data(
     let mut data = match &source.content {
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
             content_notice_receipt_data(receipt, language)
+        }
+        ExternalEmailContent::ContentNoticeApproved(email) => {
+            content_notice_decision_data(email, language)
+        }
+        ExternalEmailContent::ContentNoticeRejected(email) => {
+            content_notice_rejection_data(email, language)
         }
         ExternalEmailContent::NewsletterConfirmation(confirmation) => {
             newsletter_confirmation_data(confirmation, links, token_key)
@@ -72,6 +81,33 @@ fn content_notice_receipt_data(receipt: &ContentNoticeReceipt, language: EmailLa
         "listing_title": listing_title,
         "category_label": category_label(receipt.reason_category, language),
     })
+}
+
+/// A decision email carries the same data from Aura Historia's side as the receipt, with the
+/// decision time in place of the receipt time (`docs/content-notices.md`, Decision email).
+fn content_notice_decision_data(
+    email: &ContentNoticeDecisionEmail,
+    language: EmailLanguage,
+) -> Value {
+    let (listing_target, listing_title) = target_data(&email.target);
+    json!({
+        "reference": email.content_notice_id.to_string(),
+        "decided_at": utc_time_text(email.decided_at, language),
+        "provider_name": email.provider_name.as_ref(),
+        "listing_target": listing_target,
+        "listing_title": listing_title,
+    })
+}
+
+/// The rejection adds the administrator's reason, which the template escapes like every other
+/// value.
+fn content_notice_rejection_data(
+    email: &ContentNoticeRejectionEmail,
+    language: EmailLanguage,
+) -> Value {
+    let mut data = content_notice_decision_data(&email.decision, language);
+    data["rejection_reason"] = json!(email.rejection_reason.as_str());
+    data
 }
 
 /// Whether the notice is about one listing rather than the whole provider, and that listing's
@@ -328,6 +364,75 @@ mod tests {
         assert_eq!(
             "content-notice/receipt/de.html",
             template_path(external_template_type(&source.content), EmailLanguage::De,)
+        );
+    }
+
+    fn decision(target: ContentNoticeEmailTarget) -> ContentNoticeDecisionEmail {
+        ContentNoticeDecisionEmail {
+            content_notice_id: ContentNoticeId::new(),
+            decided_at: datetime!(2026-12-16 10:15:00 +01:00),
+            provider_name: ListingSourceName::try_from("Antik Shop")
+                .unwrap_or_else(|error| panic!("invalid test name: {error}")),
+            target,
+        }
+    }
+
+    #[test]
+    fn should_give_an_approval_only_its_reference_decision_time_target_and_home_link() {
+        let email = decision(listing(Some("Jugendstil-Vase")));
+        let reference = email.content_notice_id.to_string();
+        let source = source(
+            Language::Fr,
+            ExternalEmailContent::ContentNoticeApproved(email),
+        );
+
+        assert_eq!(
+            json!({
+                "reference": reference,
+                "decided_at": "16 décembre 2026 à 09:15 UTC",
+                "provider_name": "Antik Shop",
+                "listing_target": true,
+                "listing_title": "Jugendstil-Vase",
+                "home_url": "https://stage.aura-historia.com/fr?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-approved",
+            }),
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
+        );
+        assert_eq!(
+            "content-notice/approved/fr.html",
+            template_path(external_template_type(&source.content), EmailLanguage::Fr)
+        );
+    }
+
+    #[test]
+    fn should_add_the_admin_reason_to_the_data_of_a_rejection() {
+        let email = decision(ContentNoticeEmailTarget::ListingSource);
+        let reference = email.content_notice_id.to_string();
+        let source = source(
+            Language::En,
+            ExternalEmailContent::ContentNoticeRejected(ContentNoticeRejectionEmail {
+                decision: email,
+                rejection_reason: content_notice_core::rejection_reason::RejectionReason::try_from(
+                    "The listing is lawful.\nIt stays.",
+                )
+                .unwrap_or_else(|error| panic!("invalid test reason: {error}")),
+            }),
+        );
+
+        assert_eq!(
+            json!({
+                "reference": reference,
+                "decided_at": "16 December 2026 at 09:15 UTC",
+                "provider_name": "Antik Shop",
+                "listing_target": false,
+                "listing_title": "",
+                "rejection_reason": "The listing is lawful.\nIt stays.",
+                "home_url": "https://stage.aura-historia.com/en?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-rejected",
+            }),
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
+        );
+        assert_eq!(
+            "content-notice/rejected/en.html",
+            template_path(external_template_type(&source.content), EmailLanguage::En)
         );
     }
 
