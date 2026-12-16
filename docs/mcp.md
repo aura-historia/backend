@@ -227,10 +227,10 @@ to it until the webapp syncs again. Record such changes in the [changelog](CHANG
 
 | Operation | Scope | Result |
 | --- | --- | --- |
-| `getWatchlistProductListings` | `watchlist:read` | Complete personalized listing page with returned item count and optional total/cursor |
+| `getWatchlistProductListings` | `watchlist:read` | Complete personalized listing page with returned item count and optional total/cursor; leaves out [taken-down](product-listing.md#takedown) listings |
 | `addWatchlistProduct` | `watchlist:write` | Created watchlist entry, including notification setting and state |
 | `deleteWatchlistProduct` | `watchlist:write` | Bodyless REST outcome represented as `{}` |
-| `patchWatchlistProduct` | `watchlist:write` | Complete personalized listing after notification/state changes |
+| `patchWatchlistProduct` | `watchlist:write` | Complete personalized listing after notification/state changes; not found for a taken-down listing |
 
 Every request targets the validated delegated user's own watchlist; no user identifier argument
 is accepted. Reads retain language/currency defaults and size clamping. Serialize the returned
@@ -268,8 +268,8 @@ operations such as the `/v1/admin/listing-source-estimates` routes: MCP register
 | `simpleSearchProductListings` | Complete existing filters, language/currency, `sort`, `order`, `size`, `searchAfter`; returns the cursored personalized summary collection and service-supplied totals. |
 | `getProductListing` | `productListingId`, language/currency; returns the complete public detail envelope. |
 | `getProductListingByTitleSlug` | `productListingTitleSlugId`, language/currency; returns the same detail envelope. |
-| `getSimilarProductListings` | `productListingId`, language/currency, optional `size` (default 20, clamped to 1–50); returns `EMBEDDING_PENDING` or `READY` with `items`. |
-| `getProductListingHistory` | `productListingId`, optional `currency`; returns every shared history entry inside `{ "result": [...] }`. |
+| `getSimilarProductListings` | `productListingId`, language/currency, optional `size` (default 20, clamped to 1–50); returns `EMBEDDING_PENDING` or `READY` with `items`. A [taken-down](product-listing.md#takedown) listing is not found. |
+| `getProductListingHistory` | `productListingId`, optional `currency`; returns every shared history entry inside `{ "result": [...] }`. A [taken-down](product-listing.md#takedown) listing is not found. |
 | `listAuctions` | Source, format, reported status, schedule range, `timeRole`, sort/order, `pageSize`, `searchAfter`; returns the public auction directory. |
 | `getAuction` | `auctionId`; returns source metadata, schedule, reported status/counts, visible count and catalogue/outbound links. |
 | `getAuctionCatalogue` | `auctionId`, language/currency, `pageSize`, `searchAfter`; returns public lots with existing listing presentation. |
@@ -390,7 +390,7 @@ with REST and calls the same inbound services directly.
 | `getUserSearchFilter` | `search-filters:read`; `userSearchFilterId` returns the complete own filter. |
 | `deleteUserSearchFilter` | `search-filters:write`; `userSearchFilterId` deletes the own filter and returns `{}`. Missing filters remain `NOT_FOUND`. |
 | `updateUserSearchFilter` | `search-filters:write`; `userSearchFilterId` plus the complete shared REST patch. Returns the saved filter. |
-| `listSearchFilterMatches` | `search-filters:read`; `userSearchFilterId`, `language`, `currency`, `size` (default 21, clamped to 1–100) and JSON `searchAfter`. Returns the existing personalized listing details page in ascending match order. |
+| `listSearchFilterMatches` | `search-filters:read`; `userSearchFilterId`, `language`, `currency`, `size` (default 21, clamped to 1–100) and JSON `searchAfter`. Returns the existing personalized listing details page in ascending match order, leaving out [taken-down](product-listing.md#takedown) listings. |
 | `updateSearchFilterMatchFeedback` | `search-filters:write`; `userSearchFilterId`, `productListingId` and optional `feedback`. Returns the stored match snapshot, including its existing shipping valuation. Missing or stale matches remain `NOT_FOUND`. |
 
 Search criteria retain every geography, shipping, identifier inclusion/exclusion, price, date,
@@ -421,7 +421,7 @@ before deciding whether to submit another create. The adapters do not claim exac
 The six notification operations share REST contracts and service use cases. `listNotifications`
 requires `notifications:read`; mutations require `notifications:write`. Every call operates on
 the delegated user's inbox. Stored listing snapshots, all notification payload kinds, localized
-titles and prices are preserved. The service reads the user's sensitive-content preference
+titles and prices are preserved; notifications of a [taken-down](product-listing.md#takedown) listing are left out. The service reads the user's sensitive-content preference
 internally; listing notifications requires no additional user, saved-search or watchlist scope.
 
 Listing accepts `language`, `size` (default 21, clamped to 1–100) and `searchAfter`. Serialize the

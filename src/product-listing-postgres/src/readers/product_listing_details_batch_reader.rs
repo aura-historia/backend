@@ -71,7 +71,7 @@ impl ProductListingDetailsBatchReader for SqlxProductListingDetailsBatchReader {
 }
 
 /// Loads the personalized details of the requested listings in one statement, keyed by
-/// listing ID. A listing that no longer exists is absent from the result.
+/// listing ID. A listing that no longer exists or is taken down is absent from the result.
 pub(super) async fn find_details_batch<'e>(
     executor: impl PgExecutor<'e>,
     user_id: UserId,
@@ -93,7 +93,7 @@ pub(super) async fn find_details_batch<'e>(
         .collect::<Vec<_>>();
     let mut query =
         QueryBuilder::<Postgres>::new(product_details_select(REQUESTED_NOTIFICATION_STATES));
-    query.push(" WHERE p.product_listing_id = ANY($4)");
+    query.push(" AND p.product_listing_id = ANY($4)");
     let rows = query
         .build_query_as::<ProductListingDetailsRow>()
         .bind(language.as_str())

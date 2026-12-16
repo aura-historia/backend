@@ -30,6 +30,7 @@ pub enum ProductListingEmbeddingReadError {
 
 #[async_trait::async_trait]
 pub trait ProductListingEmbeddingReader: Send {
+    /// The similarity seed of a listing, or `None` when it does not exist or is taken down.
     async fn find_embedding(
         &mut self,
         lookup: &ProductListingEmbeddingLookup,
