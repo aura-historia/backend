@@ -169,8 +169,8 @@ the reason; no automated means decide (DSA Art. 16(6)).
   `REMOVED`; `ALREADY_REMOVED` when the source was already withdrawn or the listing already taken
   down for another reason, which stays and gets no second removal; or `TARGET_NOT_FOUND` when
   the target no longer exists. The decision reads the target's current version itself, so a
-  target changed concurrently returns `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT` and nothing is
-  decided. An administrator can later reinstate the source or lift the takedown; the decision
+  target changed concurrently returns `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT` without pointing
+  at `expectedVersion`, nothing is decided and deciding again may succeed. An administrator can later reinstate the source or lift the takedown; the decision
   stays.
 - **Rejection changes only the notice.**
 - **One transaction:** the decision, the removal and the [decision email](#decision-email)

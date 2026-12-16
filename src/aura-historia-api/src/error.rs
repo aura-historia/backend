@@ -3086,8 +3086,13 @@ impl From<DecideContentNoticeError> for ApiError {
             DecideContentNoticeError::ConcurrencyConflict => {
                 ApiError::conflict(CONTENT_NOTICE_CONCURRENCY_CONFLICT)
                     .with_body_field("/expectedVersion")
-                    .with_detail("Content notice or its target changed since it was read.")
+                    .with_detail("Content notice changed since it was read.")
             }
+            // The caller's version was current; only deciding again can help.
+            DecideContentNoticeError::TargetChanged => ApiError::conflict(
+                CONTENT_NOTICE_CONCURRENCY_CONFLICT,
+            )
+            .with_detail("Content notice target changed while it was decided; decide again."),
             DecideContentNoticeError::TemporarilyUnavailable { source }
             | DecideContentNoticeError::BeginTransactionFailed(source)
             | DecideContentNoticeError::CommitTransactionFailed(source) => {

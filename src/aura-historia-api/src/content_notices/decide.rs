@@ -82,7 +82,8 @@ fn terminal_failure(error: &DecideContentNoticeError) -> Option<&'static str> {
         | DecideContentNoticeError::Forbidden
         | DecideContentNoticeError::NotFound
         | DecideContentNoticeError::AlreadyDecided
-        | DecideContentNoticeError::ConcurrencyConflict => None,
+        | DecideContentNoticeError::ConcurrencyConflict
+        | DecideContentNoticeError::TargetChanged => None,
         DecideContentNoticeError::TemporarilyUnavailable { .. } => Some("temporarily_unavailable"),
         DecideContentNoticeError::InvalidPersistedState { .. } => Some("invalid_persisted_state"),
         DecideContentNoticeError::Internal { .. } => Some("internal"),
@@ -457,6 +458,33 @@ mod tests {
                 "{expected_error}"
             );
             assert_eq!(json!(expected_error), response.body["error"]);
+        }
+    }
+
+    #[tokio::test]
+    async fn should_point_only_a_stale_notice_version_at_expected_version() {
+        let cases: [(Outcome, Option<Value>); 2] = [
+            (
+                || Err(DecideContentNoticeError::ConcurrencyConflict),
+                Some(json!({"field": "/expectedVersion", "type": "BODY"})),
+            ),
+            (|| Err(DecideContentNoticeError::TargetChanged), None),
+        ];
+        for (outcome, expected_source) in cases {
+            let response = post(
+                outcome,
+                true,
+                &ContentNoticeId::new().to_string(),
+                r#"{"outcome":"APPROVED","expectedVersion":1}"#,
+            )
+            .await;
+
+            assert_eq!(StatusCode::CONFLICT, response.status);
+            assert_eq!(
+                json!("CONTENT_NOTICE_CONCURRENCY_CONFLICT"),
+                response.body["error"]
+            );
+            assert_eq!(expected_source, response.body.get("source").cloned());
         }
     }
 }

@@ -62,9 +62,13 @@ pub enum DecideContentNoticeError {
     /// A decision is final.
     #[error("content notice is already decided")]
     AlreadyDecided,
-    /// The notice, or the target its approval removes, changed since it was read.
+    /// The notice changed since the caller read the version it sent.
     #[error("content notice version is stale")]
     ConcurrencyConflict,
+    /// The target the approval removes changed while the decision ran; deciding again may
+    /// succeed.
+    #[error("content notice target changed concurrently")]
+    TargetChanged,
     #[error("temporary content notice failure")]
     TemporarilyUnavailable {
         #[source]
@@ -360,7 +364,7 @@ impl From<ContentNoticeRepositoryError> for DecideContentNoticeError {
 impl From<ContentNoticeTargetRemovalError> for DecideContentNoticeError {
     fn from(error: ContentNoticeTargetRemovalError) -> Self {
         match error {
-            ContentNoticeTargetRemovalError::ConcurrencyConflict => Self::ConcurrencyConflict,
+            ContentNoticeTargetRemovalError::ConcurrencyConflict => Self::TargetChanged,
             ContentNoticeTargetRemovalError::TemporarilyUnavailable { source } => {
                 Self::TemporarilyUnavailable { source }
             }
@@ -922,7 +926,11 @@ mod tests {
                 .await;
 
             match index {
-                0 | 2 => assert!(matches!(
+                0 => assert!(matches!(
+                    result,
+                    Err(DecideContentNoticeError::TargetChanged)
+                )),
+                2 => assert!(matches!(
                     result,
                     Err(DecideContentNoticeError::ConcurrencyConflict)
                 )),

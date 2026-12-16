@@ -16644,8 +16644,10 @@ paths:
           transaction; its delivery appears as `decisionEmail` in `adminGetContentNotice`.
 
         A decision is final: deciding a decided notice returns `409 CONTENT_NOTICE_ALREADY_DECIDED`
-        whatever `expectedVersion` says. A stale `expectedVersion`, or a target changed while the
-        decision ran, returns `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT` and nothing is decided.
+        whatever `expectedVersion` says. A stale `expectedVersion` returns
+        `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT` pointing at `/expectedVersion`; a target changed
+        while the decision ran returns the same code without that pointer, and deciding again may
+        succeed. Either way nothing is decided.
         Responses, including errors, always use `Cache-Control: no-store` because they can carry
         the rejection reason.
       operationId: adminDecideContentNotice
@@ -16846,7 +16848,7 @@ paths:
                     error: CONTENT_NOTICE_ALREADY_DECIDED
                     detail: Content notice is already decided; a decision is final.
                 concurrency_conflict:
-                  summary: A stale version, or a target changed concurrently
+                  summary: The notice changed since `expectedVersion` was read
                   value:
                     status: 409
                     title: Conflict
@@ -16854,7 +16856,14 @@ paths:
                     source:
                       field: /expectedVersion
                       type: BODY
-                    detail: Content notice or its target changed since it was read.
+                    detail: Content notice changed since it was read.
+                target_changed:
+                  summary: The target changed while the decision ran; `expectedVersion` was current
+                  value:
+                    status: 409
+                    title: Conflict
+                    error: CONTENT_NOTICE_CONCURRENCY_CONFLICT
+                    detail: Content notice target changed while it was decided; decide again.
         "500":
           description: Internal authentication failure, or the stored notice could not be read or decided.
           headers:
