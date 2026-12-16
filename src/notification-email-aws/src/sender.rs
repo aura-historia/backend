@@ -100,7 +100,7 @@ impl EmailDeliveryConfig {
         }
         let frontend_origin = validated_frontend_origin(frontend_origin)
             .ok_or(EmailDeliveryConfigError::InvalidFrontendOrigin)?;
-        let from_email_address = validated_sender_address(&from_email_address.into())
+        let from_email_address = validated_mailbox_address(&from_email_address.into())
             .ok_or(EmailDeliveryConfigError::InvalidSenderAddress)?;
         Ok(Self {
             template_directory,
@@ -132,9 +132,9 @@ fn validated_frontend_origin(value: &str) -> Option<String> {
     (trusted_scheme && bare).then(|| origin.as_str().trim_end_matches('/').to_owned())
 }
 
-/// Keeps only the address of a sender setting that is either `address` or a single
+/// Keeps only the address of an address setting that is either `address` or a single
 /// `Name <address>`. SES accepts only 7-bit ASCII addresses.
-fn validated_sender_address(configured: &str) -> Option<Email> {
+fn validated_mailbox_address(configured: &str) -> Option<Email> {
     let configured = configured.trim();
     let address = match configured.strip_suffix('>') {
         Some(mailbox) => {
@@ -462,7 +462,7 @@ mod tests {
     ) {
         assert_eq!(
             Some(expected),
-            validated_sender_address(configured)
+            validated_mailbox_address(configured)
                 .as_ref()
                 .map(Email::as_str)
         );
@@ -481,7 +481,7 @@ mod tests {
     #[case("Aura Historia <a@notify.aura-historia.com> <b@notify.aura-historia.com>")]
     #[case("Aura Historia <a@notify.aura-historia.com>, Other <b@notify.aura-historia.com>")]
     fn should_reject_sender_settings_without_a_valid_address(#[case] configured: &str) {
-        assert_eq!(None, validated_sender_address(configured));
+        assert_eq!(None, validated_mailbox_address(configured));
         let error = EmailDeliveryConfig::new(
             "/templates",
             configured,
@@ -596,16 +596,13 @@ mod tests {
         }
     }
 
-    #[rstest]
-    #[case("aura-historia-dev-email")]
-    #[case("aura-historia-prod-email")]
-    #[case("Custom_Configuration-123")]
-    fn should_explicitly_serialize_configuration_set_on_every_ses_request(#[case] name: &str) {
-        use std::{
-            future::Future,
-            task::{Context, Poll, Waker},
-        };
-
+    /// A sender whose SES requests are captured once serialized and never sent.
+    fn capturing_sender(
+        configuration_set_name: &str,
+    ) -> (
+        SesNotificationChannelSender,
+        Arc<std::sync::Mutex<Vec<serde_json::Value>>>,
+    ) {
         let requests = Arc::new(std::sync::Mutex::new(Vec::new()));
         let ses = SesClient::from_conf(
             aws_sdk_sesv2::Config::builder()
@@ -626,45 +623,64 @@ mod tests {
         );
         let sender = SesNotificationChannelSender::new(
             ses,
-            email_config(name).expect("valid configuration"),
+            email_config(configuration_set_name).expect("valid configuration"),
             Arc::new(NoEmailTarget),
         )
         .expect("templates load");
+        (sender, requests)
+    }
+
+    /// Serializes one send of `template_type` to `recipient@example.test`.
+    fn serialize_send(sender: &SesNotificationChannelSender, template_type: EmailTemplateType) {
+        use std::{
+            future::Future,
+            task::{Context, Poll, Waker},
+        };
+
+        let message = Message::builder()
+            .subject(
+                Content::builder()
+                    .data("Synthetic subject")
+                    .build()
+                    .unwrap(),
+            )
+            .body(
+                Body::builder()
+                    .html(Content::builder().data("Synthetic body").build().unwrap())
+                    .build(),
+            )
+            .build();
+        let tag = MessageTag::builder()
+            .name("template_type")
+            .value(ses_template_tag_value(template_type))
+            .build()
+            .unwrap();
+        let mut send = Box::pin(
+            sender
+                .send_email_request(
+                    template_type,
+                    "recipient@example.test".to_owned(),
+                    message,
+                    tag,
+                )
+                .send(),
+        );
+        // Static credentials, disabled timeouts and the capture interceptor make
+        // this future complete synchronously, without an executor or provider.
+        assert!(matches!(
+            send.as_mut().poll(&mut Context::from_waker(Waker::noop())),
+            Poll::Ready(Err(_))
+        ));
+    }
+
+    #[rstest]
+    #[case("aura-historia-dev-email")]
+    #[case("aura-historia-prod-email")]
+    #[case("Custom_Configuration-123")]
+    fn should_explicitly_serialize_configuration_set_on_every_ses_request(#[case] name: &str) {
+        let (sender, requests) = capturing_sender(name);
         for _ in 0..2 {
-            let message = Message::builder()
-                .subject(
-                    Content::builder()
-                        .data("Synthetic subject")
-                        .build()
-                        .unwrap(),
-                )
-                .body(
-                    Body::builder()
-                        .html(Content::builder().data("Synthetic body").build().unwrap())
-                        .build(),
-                )
-                .build();
-            let tag = MessageTag::builder()
-                .name("template_type")
-                .value("WATCHLIST_UPDATE_PRICE")
-                .build()
-                .unwrap();
-            let mut send = Box::pin(
-                sender
-                    .send_email_request(
-                        EmailTemplateType::WatchlistUpdatePrice,
-                        "recipient@example.test".to_owned(),
-                        message,
-                        tag,
-                    )
-                    .send(),
-            );
-            // Static credentials, disabled timeouts and the capture interceptor make
-            // this future complete synchronously, without an executor or provider.
-            assert!(matches!(
-                send.as_mut().poll(&mut Context::from_waker(Waker::noop())),
-                Poll::Ready(Err(_))
-            ));
+            serialize_send(&sender, EmailTemplateType::WatchlistUpdatePrice);
         }
         let requests = requests.lock().unwrap();
         assert_eq!(2, requests.len(), "each send must serialize exactly once");
