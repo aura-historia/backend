@@ -387,13 +387,15 @@ fn check_agent_may_decide(
             *listing_source_id,
         ));
     }
-    if source
-        .label
-        .is_some_and(|(_, labelled_by)| labelled_by == ReviewActor::Human)
-    {
-        return Err(ReviewRepositoryError::HumanLabelStands(*listing_source_id));
+    match source.label {
+        Some((_, ReviewActor::Human)) => {
+            Err(ReviewRepositoryError::HumanLabelStands(*listing_source_id))
+        }
+        Some((SourceLabel::TermsDisallowed, _)) => {
+            Err(ReviewRepositoryError::TermsLabelStands(*listing_source_id))
+        }
+        _ => Ok(()),
     }
-    Ok(())
 }
 
 /// Locks the ListingSource's row and reads what a decision depends on; a stored verdict, label or
@@ -581,4 +583,64 @@ pub(super) async fn clear_stored_terms(
     .execute(&mut **transaction)
     .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An agent decides, or labels from robots.txt, only an undecided source in scope that no
+    /// human labelled and whose terms label does not stand: only a human acts over that label.
+    #[test]
+    fn should_leave_a_source_the_agents_may_not_decide_to_a_human() {
+        let id = ListingSourceId::new();
+        let undecided = SourceUnderTerms {
+            in_crawl_scope: true,
+            verdict: None,
+            retry_due: false,
+            label: None,
+        };
+        assert!(check_agent_may_decide(&id, &undecided).is_ok());
+        for (source, refused) in [
+            (
+                SourceUnderTerms {
+                    verdict: Some(TermsVerdict::Allowed),
+                    ..undecided
+                },
+                "ALREADY_DECIDED",
+            ),
+            (
+                SourceUnderTerms {
+                    in_crawl_scope: false,
+                    ..undecided
+                },
+                "NOT_IN_CRAWL_SCOPE",
+            ),
+            (
+                SourceUnderTerms {
+                    label: Some((SourceLabel::ShopClosed, ReviewActor::Human)),
+                    ..undecided
+                },
+                "HUMAN_LABEL",
+            ),
+            (
+                SourceUnderTerms {
+                    label: Some((SourceLabel::TermsDisallowed, ReviewActor::AgentAuthor)),
+                    ..undecided
+                },
+                "TERMS_LABEL",
+            ),
+        ] {
+            let error = check_agent_may_decide(&id, &source).expect_err(refused);
+            let matches = match refused {
+                "ALREADY_DECIDED" => matches!(error, ReviewRepositoryError::TermsAlreadyDecided(_)),
+                "NOT_IN_CRAWL_SCOPE" => {
+                    matches!(error, ReviewRepositoryError::SourceNotInCrawlScope(_))
+                }
+                "HUMAN_LABEL" => matches!(error, ReviewRepositoryError::HumanLabelStands(_)),
+                _ => matches!(error, ReviewRepositoryError::TermsLabelStands(_)),
+            };
+            assert!(matches, "{refused}: {error}");
+        }
+    }
 }

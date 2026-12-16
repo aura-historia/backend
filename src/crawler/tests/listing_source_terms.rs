@@ -854,7 +854,8 @@ async fn should_label_a_source_robots_refuses_before_its_terms_unless_a_human_la
 /// A crawl root that moves to another site clears the source's terms decision, so its new site's
 /// terms are decided before it is crawled; the history records the clear as the crawler's. A root
 /// that changes its path or `www.` spelling on the same host, or that is missing for a refresh,
-/// keeps the decision.
+/// keeps the decision. An undecided backfill source loses its pass on the move, a partner's
+/// consent survives it, and a `DISALLOWED` decision stands with its label for a human.
 #[aura_integration_test(services = [POSTGRES], isolated = true)]
 async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site() {
     let pool = get_postgres_client().await;
@@ -914,6 +915,73 @@ async fn should_decide_the_terms_again_when_the_crawl_root_moves_to_another_site
             entry("DECIDED", Some("ALLOWED"), "AGENT_AUTHOR"),
             entry("CLEARED", None, "SYSTEM"),
         ]
+    );
+
+    let backfill = ListingSourceId::new();
+    let partner = ListingSourceId::new();
+    let refusing = ListingSourceId::new();
+    let before = || {
+        vec![
+            registered(backfill, "https://backfill.example/"),
+            registered(partner, "https://partner.example/"),
+            registered(refusing, "https://refusing.example/"),
+        ]
+    };
+    sync(&pool, TermsGate::Off, before()).await;
+    make_backfill(&pool, backfill).await;
+    reviews
+        .decide_terms(
+            &partner,
+            ReviewActor::Human,
+            &without_pages(TermsVerdict::PartnerConsent, "signed on 2026-12-01"),
+            None,
+        )
+        .await
+        .unwrap();
+    reviews
+        .decide_terms(
+            &refusing,
+            ReviewActor::AgentAuthor,
+            &disallowed("https://refusing.example/agb"),
+            Some(FINGERPRINT),
+        )
+        .await
+        .unwrap();
+    sync(&pool, TermsGate::Required, before()).await;
+    assert!(
+        crawl_enabled(&pool, backfill).await,
+        "crawled while it waits"
+    );
+    assert!(crawl_enabled(&pool, partner).await);
+
+    sync(
+        &pool,
+        TermsGate::Required,
+        vec![
+            registered(backfill, "https://elsewhere.example/"),
+            registered(partner, "https://partner-new.example/"),
+            registered(refusing, "https://refusing-new.example/"),
+        ],
+    )
+    .await;
+    assert!(
+        !crawl_enabled(&pool, backfill).await,
+        "another site is not crawled before its terms are decided"
+    );
+    assert!(
+        crawl_enabled(&pool, partner).await,
+        "the consent is the business's"
+    );
+    assert_eq!(history(&pool, partner).await.len(), 1, "consent kept");
+    assert_eq!(history(&pool, refusing).await.len(), 1, "DISALLOWED kept");
+    assert_eq!(
+        label_of(&pool, refusing).await.0.as_deref(),
+        Some("TERMS_DISALLOWED")
+    );
+    assert_eq!(
+        queued(&pool).await,
+        vec![(backfill, false)],
+        "the moved backfill source waits as a new one"
     );
 }
 

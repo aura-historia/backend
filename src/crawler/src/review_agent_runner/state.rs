@@ -56,13 +56,14 @@ pub struct RunnerState {
     /// removal holds: read, so that such a state still loads, and never written again.
     #[serde(default, rename = "qualification_failures", skip_serializing)]
     retired_qualification_failures: BTreeMap<ListingSourceId, FailureStreak>,
-    /// Each ListingSource whose terms processes ended without a decision: how many did in a row,
+    /// Each ListingSource whose terms processes ended without a decision: how many did since its
+    /// last decision,
     /// and until when the source waits before its next one. Left out while empty, so a runner of
     /// an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub terms_failures: BTreeMap<ListingSourceId, FailureStreak>,
-    /// Each ListingSource whose shop did not answer its robots.txt check: how many checks did in
-    /// a row, and until when the source waits before its next one. Left out while empty, so a
+    /// Each ListingSource whose shop did not answer its robots.txt check: how many checks did since
+    /// its last decision, and until when the source waits before its next one. Left out while empty, so a
     /// runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub terms_unreachable: BTreeMap<ListingSourceId, FailureStreak>,

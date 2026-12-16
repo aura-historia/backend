@@ -15,7 +15,7 @@ pub fn digest_section(entries: &[TermsEntry]) -> String {
     let processes: Vec<&TermsRecord> = entries
         .iter()
         .filter_map(|entry| match entry {
-            TermsEntry::Process(record) => Some(record),
+            TermsEntry::Process(record) => Some(&**record),
             _ => None,
         })
         .collect();
@@ -45,7 +45,7 @@ pub fn digest_section(entries: &[TermsEntry]) -> String {
     let backfill = processes.iter().filter(|record| record.backfill).count();
     let _ = writeln!(
         out,
-        "{} processes ({} of the backfill), {} decided, ${cost:.2}.\n",
+        "{} checks ({} of the backfill), {} decided, ${cost:.2}.\n",
         processes.len(),
         backfill,
         decided.len()
@@ -93,9 +93,9 @@ pub fn digest_section(entries: &[TermsEntry]) -> String {
         "Undecided (retried, then parked)",
         processes
             .iter()
-            .filter(|record| record.decided() == Some("UNDECIDED") || record.handed_over)
+            .filter(|record| record.decided() == Some("UNDECIDED") || record.handed_over())
             .map(|record| {
-                if record.handed_over {
+                if record.handed_over() {
                     format!(
                         "{}: decided UNDECIDED after {MAX_TERMS_FAILURES} processes without a decision; the last: {}",
                         name(record),
@@ -216,16 +216,16 @@ mod tests {
         );
         let undecided = process(2, stored("UNDECIDED", None));
         let handed_over = TermsRecord {
-            handed_over: true,
+            handed_over_at: Some(OffsetDateTime::now_utc()),
             failure: Some("stopped after its timeout".to_owned()),
             stored: Some(StoredTerms::default()),
             ..process(3, None)
         };
         let entries = vec![
-            TermsEntry::Process(process(0, stored("ALLOWED", None))),
-            TermsEntry::Process(refusing.clone()),
-            TermsEntry::Process(undecided.clone()),
-            TermsEntry::Process(handed_over.clone()),
+            TermsEntry::Process(Box::new(process(0, stored("ALLOWED", None)))),
+            TermsEntry::Process(Box::new(refusing.clone())),
+            TermsEntry::Process(Box::new(undecided.clone())),
+            TermsEntry::Process(Box::new(handed_over.clone())),
             TermsEntry::Robots(RobotsRecord {
                 at: OffsetDateTime::now_utc(),
                 listing_source_id: queued_source(4).listing_source_id,
@@ -243,7 +243,7 @@ mod tests {
         let section = digest_section(&entries);
 
         for expected in [
-            "4 processes (4 of the backfill), 3 decided".to_owned(),
+            "4 checks (4 of the backfill), 3 decided".to_owned(),
             "- ALLOWED: 1".to_owned(),
             "- DISALLOWED: 1".to_owned(),
             "- ROBOTS_DISALLOWED: 1".to_owned(),

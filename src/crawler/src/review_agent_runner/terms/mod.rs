@@ -269,7 +269,7 @@ pub async fn check_waiting_sources(
                 ran_agent,
             } => {
                 count_attempt(settings, console, state, &mut record, attempt).await;
-                if record.final_round && attempt.ends_round(record.handed_over) {
+                if record.final_round && attempt.ends_round(record.handed_over()) {
                     record_final_round(settings, &record);
                 }
                 summary.processes += usize::from(ran_agent);
@@ -283,7 +283,7 @@ pub async fn check_waiting_sources(
                 }
                 log_record(&record);
                 if let Err(error) =
-                    ledger::append(&settings.state_dir, &TermsEntry::Process(*record))
+                    ledger::append(&settings.state_dir, &TermsEntry::Process(record))
                 {
                     ledger_error.get_or_insert(error);
                 }
@@ -429,15 +429,8 @@ async fn check_source(
         Err(error) => {
             // The shop answering the crawl root with a failure is the source's; anything else,
             // such as a busy or unreachable console, is the runner's.
-            let attempt = match &error {
-                ConsoleError::Refused(refusal)
-                    if refusal.status == 502 && refusal.body["reason"] == "HOST_UNREACHABLE" =>
-                {
-                    Attempt::ShopUnreachable
-                }
-                ConsoleError::Refused(refusal) if refusal.status == 502 => Attempt::Failed,
-                _ => Attempt::NotCounted,
-            };
+            let attempt = robots_failure_attempt(&error);
+            record.finished = OffsetDateTime::now_utc();
             record.failure = Some(format!(
                 "robots.txt check: {}",
                 refusal_reason(&error).unwrap_or_else(|| error.to_string())
@@ -479,6 +472,22 @@ async fn check_source(
         pause,
         attempt,
         ran_agent: true,
+    }
+}
+
+/// How a robots.txt check that failed with `error` counts for its source: a shop that did not
+/// answer is waited for; another failure of the shop's (the live fetch's `502`) counts; anything
+/// else, such as a busy or unreachable console or a source no longer the agents' to check, is the
+/// runner's and counts nothing.
+fn robots_failure_attempt(error: &ConsoleError) -> Attempt {
+    match error {
+        ConsoleError::Refused(refusal)
+            if refusal.status == 502 && refusal.body["reason"] == "HOST_UNREACHABLE" =>
+        {
+            Attempt::ShopUnreachable
+        }
+        ConsoleError::Refused(refusal) if refusal.status == 502 => Attempt::Failed,
+        _ => Attempt::NotCounted,
     }
 }
 
@@ -546,16 +555,18 @@ async fn count_attempt(
         attempt,
         settings.cooldown,
         now,
-    ) {
-        record.handed_over = hand_over(console, record, in_a_row).await;
+    ) && hand_over(console, record, in_a_row).await
+    {
+        record.handed_over_at = Some(OffsetDateTime::now_utc());
     }
 }
 
 /// Counts an attempt on `listing_source_id` in `state`: a decision ends the source's runs, a
-/// failure lets the source cool down, and the [`MAX_TERMS_FAILURES`]th failure in a row answers
-/// its count, for the runner to decide `UNDECIDED`, which retries the source on the agents'
-/// schedule. A shop that did not answer lets the source cool down without a failure, up to
-/// [`MAX_TERMS_UNREACHABLE_WAITS`] checks in a row, the last of which is answered the same way.
+/// failure lets the source cool down, and the [`MAX_TERMS_FAILURES`]th failure since its last
+/// decision answers its count, for the runner to decide `UNDECIDED`, which retries the source on
+/// the agents' schedule. A shop that did not answer lets the source cool down without a failure,
+/// up to [`MAX_TERMS_UNREACHABLE_WAITS`] checks since its last decision, the last of which is
+/// answered the same way.
 fn count(
     state: &mut RunnerState,
     listing_source_id: ListingSourceId,
@@ -563,26 +574,19 @@ fn count(
     cooldown: std::time::Duration,
     now: OffsetDateTime,
 ) -> Option<u32> {
-    let (streaks, other, limit) = match attempt {
+    let (streaks, limit) = match attempt {
         Attempt::NotCounted => return None,
         Attempt::Decided => {
             state.terms_failures.remove(&listing_source_id);
             state.terms_unreachable.remove(&listing_source_id);
             return None;
         }
-        Attempt::ShopUnreachable => (
-            &mut state.terms_unreachable,
-            &mut state.terms_failures,
-            MAX_TERMS_UNREACHABLE_WAITS,
-        ),
-        Attempt::Failed => (
-            &mut state.terms_failures,
-            &mut state.terms_unreachable,
-            MAX_TERMS_FAILURES,
-        ),
+        // Only a decision ends either run: a failure does not end the waits for a shop, nor a
+        // wait the failures, so a shop whose checks alternate between the two still reaches a
+        // hand-over.
+        Attempt::ShopUnreachable => (&mut state.terms_unreachable, MAX_TERMS_UNREACHABLE_WAITS),
+        Attempt::Failed => (&mut state.terms_failures, MAX_TERMS_FAILURES),
     };
-    // A shop that answers again, or a failure after waits, starts the other run afresh.
-    other.remove(&listing_source_id);
     let in_a_row = streaks
         .get(&listing_source_id)
         .map_or(0, |streak| streak.in_a_row)
@@ -742,7 +746,7 @@ fn log_record(record: &TermsRecord) {
         end = ?record.end,
         verdict = record.decided(),
         failure = record.failure.as_deref(),
-        handed_over = record.handed_over,
+        handed_over = record.handed_over(),
         num_turns = record.num_turns,
         total_cost_usd = record.total_cost_usd,
         "Terms check finished"
@@ -767,8 +771,8 @@ pub(super) mod tests {
     }
 
     /// A shop that does not answer the robots.txt check is waited for without a failure, and
-    /// handed over only after [`MAX_TERMS_UNREACHABLE_WAITS`] checks in a row; a failure counts
-    /// towards [`MAX_TERMS_FAILURES`] and ends the waits, and a decision ends both runs.
+    /// handed over only after [`MAX_TERMS_UNREACHABLE_WAITS`] checks; a failure counts towards
+    /// [`MAX_TERMS_FAILURES`], neither run ends the other, and only a decision ends both.
     #[test]
     fn should_wait_for_a_shop_that_does_not_answer_before_handing_its_source_over() {
         let now = OffsetDateTime::now_utc();
@@ -796,7 +800,10 @@ pub(super) mod tests {
             count(&mut state, source, Attempt::Failed, cooldown, now),
             None
         );
-        assert!(state.terms_unreachable.is_empty(), "{state:?}");
+        assert_eq!(
+            state.terms_unreachable[&source].in_a_row, 1,
+            "a failure ends no wait"
+        );
         assert_eq!(state.terms_failures[&source].in_a_row, 1);
         count(&mut state, source, Attempt::NotCounted, cooldown, now);
         assert_eq!(
@@ -811,12 +818,42 @@ pub(super) mod tests {
 
         count(&mut state, source, Attempt::Failed, cooldown, now);
         count(&mut state, source, Attempt::ShopUnreachable, cooldown, now);
-        assert!(state.terms_failures.is_empty(), "{state:?}");
+        assert_eq!(
+            state.terms_failures[&source].in_a_row, 1,
+            "a wait ends no failure run"
+        );
         assert_eq!(
             count(&mut state, source, Attempt::Decided, cooldown, now),
             None
         );
         assert_eq!(state, RunnerState::default());
+    }
+
+    /// A robots.txt check counts by what failed: a shop that did not answer is waited for, a
+    /// shop's other failure counts, and the console's own refusal counts nothing.
+    #[test]
+    fn should_count_a_failed_robots_check_by_whose_failure_it_was() {
+        let refused = |status, reason: &str| {
+            ConsoleError::Refused(crate::review_mcp::ConsoleRefusal {
+                status,
+                body: serde_json::json!({ "reason": reason }),
+            })
+        };
+        assert_eq!(
+            robots_failure_attempt(&refused(502, "HOST_UNREACHABLE")),
+            Attempt::ShopUnreachable
+        );
+        assert_eq!(
+            robots_failure_attempt(&refused(502, "BOT_CHALLENGE")),
+            Attempt::Failed
+        );
+        for runner_s in [
+            refused(409, "NOT_IN_CRAWL_SCOPE"),
+            refused(429, "LIVE_JOBS_BUSY"),
+            ConsoleError::Unauthorized,
+        ] {
+            assert_eq!(robots_failure_attempt(&runner_s), Attempt::NotCounted);
+        }
     }
 
     /// A final round waits for a shop that did not answer, as it waits for a check the runner

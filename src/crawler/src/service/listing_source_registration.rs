@@ -288,35 +288,68 @@ fn admitting_verdicts() -> String {
         .join(", ")
 }
 
-/// Clears the terms decision of each source of the scope whose crawl host, as the scope gives it
-/// in `crawl_hosts`, is not the host the decision was made for, and records the clear as the
-/// crawler's in its terms history: another site's terms were not read, so the source waits for a
-/// decision of them. A source the scope gives no crawl host, or whose decision names none, keeps
-/// its decision; the same host under another crawl root path or `www.` spelling keeps it too.
-async fn clear_terms_of_other_hosts(
+/// Applies the scope's crawl hosts, `crawl_hosts`, to the terms of its sources, before a root or
+/// domain move rewrites a source's crawl host. A decision made for another host than the scope's
+/// is cleared and the clear recorded as the crawler's in its terms history: another site's terms
+/// were not read, so the source waits for a decision of them. Two decisions survive the move: a
+/// partner's consent, given by the business rather than its site, and `DISALLOWED`, whose
+/// `TERMS_DISALLOWED` label stands until a human clears it. An undecided backfill source on another
+/// host loses its backfill pass, so the new site is not crawled before its terms are decided. A
+/// decision made while its source had no crawl host takes the scope's. A source the scope gives no
+/// crawl host keeps everything; the same host under another crawl root path or `www.` spelling
+/// keeps its decision too.
+async fn apply_scope_hosts_to_terms(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     ids: &[uuid::Uuid],
     crawl_hosts: &[Option<String>],
 ) -> Result<(), sqlx::Error> {
-    sqlx::query(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "WITH other_host AS ( \
              SELECT s.listing_source_id FROM listing_sources s \
              JOIN UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host) \
                ON s.listing_source_id = scope.listing_source_id \
              WHERE s.terms_verdict IS NOT NULL \
+               AND s.terms_verdict NOT IN ('{consent}', '{disallowed}') \
                AND s.terms_crawl_host IS NOT NULL \
                AND scope.crawl_host IS NOT NULL \
                AND s.terms_crawl_host <> scope.crawl_host), \
          cleared AS ( \
              UPDATE listing_sources s \
              SET terms_verdict = NULL, terms_note = NULL, terms_clause = NULL, \
-                 terms_urls = '{}', terms_fingerprint = NULL, terms_decided_at = NULL, \
+                 terms_urls = '{{}}', terms_fingerprint = NULL, terms_decided_at = NULL, \
                  terms_decided_by = NULL, terms_checked_at = NULL, terms_retry_at = NULL, \
                  terms_backfill = FALSE, terms_crawl_host = NULL, updated = NOW() \
              FROM other_host WHERE s.listing_source_id = other_host.listing_source_id \
              RETURNING s.listing_source_id) \
          INSERT INTO listing_source_terms_events (listing_source_id, event_kind, actor) \
          SELECT listing_source_id, 'CLEARED', 'SYSTEM' FROM cleared",
+        consent = TermsVerdict::PartnerConsent.as_str(),
+        disallowed = TermsVerdict::Disallowed.as_str(),
+    )))
+    .bind(ids)
+    .bind(crawl_hosts)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE listing_sources s \
+         SET terms_backfill = FALSE, updated = NOW() \
+         FROM UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host) \
+         WHERE s.listing_source_id = scope.listing_source_id \
+           AND s.terms_verdict IS NULL AND s.terms_backfill \
+           AND s.crawl_host IS NOT NULL AND scope.crawl_host IS NOT NULL \
+           AND s.crawl_host <> scope.crawl_host",
+    )
+    .bind(ids)
+    .bind(crawl_hosts)
+    .execute(&mut **transaction)
+    .await?;
+    sqlx::query(
+        "UPDATE listing_sources s \
+         SET terms_crawl_host = scope.crawl_host \
+         FROM UNNEST($1::uuid[], $2::text[]) AS scope(listing_source_id, crawl_host) \
+         WHERE s.listing_source_id = scope.listing_source_id \
+           AND s.terms_verdict IS NOT NULL AND s.terms_crawl_host IS NULL \
+           AND scope.crawl_host IS NOT NULL",
     )
     .bind(ids)
     .bind(crawl_hosts)
@@ -393,6 +426,18 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         .execute(&mut *transaction)
         .await?;
 
+        // The terms follow the scope's crawl hosts before a move rewrites them, so the host a
+        // source had is still there to compare with ([`apply_scope_hosts_to_terms`]).
+        let scope_hosts = listing_sources
+            .iter()
+            .map(|listing_source| {
+                listing_source
+                    .crawl_root
+                    .as_ref()
+                    .map(|root| root.host().to_owned())
+            })
+            .collect::<Vec<_>>();
+        apply_scope_hosts_to_terms(&mut transaction, &scope_ids, &scope_hosts).await?;
         // Ahead of the move, which releases the old root's host.
         let applied_domain_moves = apply_moves(&mut transaction, &scope_roots).await?;
         let domain_moved_ids = applied_domain_moves
@@ -450,18 +495,6 @@ impl ListingSourceRegistrationRepository for ListingSourceRegistrationRepository
         .bind(&moved_ids)
         .execute(&mut *transaction)
         .await?;
-        // A source the scope gives another crawl host than its terms were decided for waits for a
-        // decision of the new site's terms, a domain move included: its terms pages are not on it.
-        let scope_hosts = listing_sources
-            .iter()
-            .map(|listing_source| {
-                listing_source
-                    .crawl_root
-                    .as_ref()
-                    .map(|root| root.host().to_owned())
-            })
-            .collect::<Vec<_>>();
-        clear_terms_of_other_hosts(&mut transaction, &scope_ids, &scope_hosts).await?;
 
         for listing_source in listing_sources {
             // A source is crawled while the scope admits it with a crawl root, no label stands

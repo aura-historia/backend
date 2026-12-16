@@ -67,10 +67,15 @@ pub struct TermsRecord {
     /// What the console stored after the process; `None` when the runner could not read it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub stored: Option<StoredTerms>,
-    /// Whether the runner decided `UNDECIDED` for the source after this process, the last of
-    /// [`MAX_TERMS_FAILURES`](super::MAX_TERMS_FAILURES) without a decision.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub handed_over: bool,
+    /// When the runner decided `UNDECIDED` for the source after this check, the last of a run
+    /// without a decision ([`MAX_TERMS_FAILURES`](super::MAX_TERMS_FAILURES)); `None` when it did
+    /// not.
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub handed_over_at: Option<OffsetDateTime>,
     /// Whether the process was the agents' final round on the source.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub final_round: bool,
@@ -83,6 +88,11 @@ pub struct TermsRecord {
 }
 
 impl TermsRecord {
+    /// Whether the runner handed the source over after this check.
+    pub fn handed_over(&self) -> bool {
+        self.handed_over_at.is_some()
+    }
+
     /// A record of `source` that has not run yet: no process, no report, no cost.
     pub fn of(source: &super::QueuedSource) -> Self {
         Self {
@@ -94,7 +104,7 @@ impl TermsRecord {
             failure: None,
             report: None,
             stored: None,
-            handed_over: false,
+            handed_over_at: None,
             final_round: source.final_round,
             num_turns: 0,
             usage: TokenUsage::default(),
@@ -148,7 +158,7 @@ pub struct RecheckRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "SCREAMING_SNAKE_CASE")]
 pub enum TermsEntry {
-    Process(TermsRecord),
+    Process(Box<TermsRecord>),
     Robots(RobotsRecord),
     Recheck(RecheckRecord),
 }
@@ -179,11 +189,12 @@ pub fn decided_since(state_dir: &Path, since: OffsetDateTime) -> Vec<OffsetDateT
         .into_iter()
         .filter_map(|entry| match entry {
             TermsEntry::Process(record) => Some(
-                std::iter::repeat_n(
-                    record.finished,
-                    usize::from(record.decided().is_some()) + usize::from(record.handed_over),
-                )
-                .collect::<Vec<_>>(),
+                record
+                    .decided()
+                    .map(|_| record.finished)
+                    .into_iter()
+                    .chain(record.handed_over_at)
+                    .collect::<Vec<_>>(),
             ),
             TermsEntry::Robots(_) | TermsEntry::Recheck(_) => None,
         })
@@ -289,34 +300,38 @@ mod tests {
     }
 
     fn process(finished: OffsetDateTime, cost: f64) -> TermsEntry {
-        TermsEntry::Process(TermsRecord {
+        TermsEntry::Process(Box::new(TermsRecord {
             finished,
             total_cost_usd: cost,
             ..TermsRecord::of(&super::super::tests::queued_source(0))
-        })
+        }))
     }
 
     #[test]
     fn should_time_each_decision_the_console_counts_against_the_agents_cap() {
         let directory = crate::review_agent_runner::ledger::tests::StateDirectory::new();
-        let decided = |finished, verdict: Option<&str>, handed_over| {
+        let decided = |finished, verdict: Option<&str>, handed_over_at| {
             let TermsEntry::Process(record) = process(finished, 0.0) else {
                 unreachable!()
             };
-            TermsEntry::Process(TermsRecord {
+            TermsEntry::Process(Box::new(TermsRecord {
                 stored: Some(StoredTerms {
                     verdict: verdict.map(str::to_owned),
                     ..StoredTerms::default()
                 }),
-                handed_over,
-                ..record
-            })
+                handed_over_at,
+                ..*record
+            }))
         };
         for entry in [
-            decided(NOW - Duration::hours(2), Some("ALLOWED"), false),
-            decided(NOW - Duration::minutes(30), Some("NO_TERMS"), false),
-            decided(NOW - Duration::minutes(20), None, true),
-            decided(NOW - Duration::minutes(10), None, false),
+            decided(NOW - Duration::hours(2), Some("ALLOWED"), None),
+            decided(NOW - Duration::minutes(30), Some("NO_TERMS"), None),
+            decided(
+                NOW - Duration::minutes(20),
+                None,
+                Some(NOW - Duration::minutes(19)),
+            ),
+            decided(NOW - Duration::minutes(10), None, None),
             recheck(NOW - Duration::minutes(5)),
         ] {
             append(directory.path(), &entry).unwrap_or_else(|error| panic!("{error}"));
@@ -324,7 +339,8 @@ mod tests {
 
         assert_eq!(
             decided_since(directory.path(), NOW - Duration::hours(1)),
-            [NOW - Duration::minutes(30), NOW - Duration::minutes(20)]
+            [NOW - Duration::minutes(30), NOW - Duration::minutes(19)],
+            "a hand-over counts when the console took it"
         );
     }
 
