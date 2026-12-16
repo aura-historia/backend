@@ -188,13 +188,13 @@ pub struct ContentNoticeReceipt {
     pub received_at: OffsetDateTime,
     /// The listing source's name from the notice's target snapshot.
     pub provider_name: ListingSourceName,
-    pub target: ContentNoticeReceiptTarget,
+    pub target: ContentNoticeEmailTarget,
     pub reason_category: ReasonCategory,
 }
 
-/// What the notice is about, as the receipt names it.
+/// What a notice is about, as the emails to its notifier name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum ContentNoticeReceiptTarget {
+pub enum ContentNoticeEmailTarget {
     /// The whole provider, with all of its listings.
     ListingSource,
     /// One listing, with its title from the snapshot when it had one.
@@ -203,28 +203,31 @@ pub enum ContentNoticeReceiptTarget {
     },
 }
 
+impl ContentNoticeEmailTarget {
+    /// The notice's target kind, with the listing title from its target snapshot.
+    pub fn for_notice(notice: &ContentNotice) -> Self {
+        match notice.target() {
+            ContentNoticeTarget::ListingSource { .. } => Self::ListingSource,
+            ContentNoticeTarget::ProductListing { .. } => Self::ProductListing {
+                title: notice
+                    .target_snapshot()
+                    .product_listing
+                    .as_ref()
+                    .and_then(|listing| listing.title.clone()),
+            },
+        }
+    }
+}
+
 impl ContentNoticeReceipt {
     /// The receipt of a stored notice: its ID, the target snapshot's names and the category.
     /// The submitter's name, email, explanation and URLs are never taken.
     pub fn for_notice(notice: &ContentNotice, received_at: OffsetDateTime) -> Self {
-        let snapshot = notice.target_snapshot();
         Self {
             content_notice_id: notice.id(),
             received_at,
-            provider_name: snapshot.listing_source.name.clone(),
-            target: match notice.target() {
-                ContentNoticeTarget::ListingSource { .. } => {
-                    ContentNoticeReceiptTarget::ListingSource
-                }
-                ContentNoticeTarget::ProductListing { .. } => {
-                    ContentNoticeReceiptTarget::ProductListing {
-                        title: snapshot
-                            .product_listing
-                            .as_ref()
-                            .and_then(|listing| listing.title.clone()),
-                    }
-                }
-            },
+            provider_name: notice.target_snapshot().listing_source.name.clone(),
+            target: ContentNoticeEmailTarget::for_notice(notice),
             reason_category: notice.reason_category(),
         }
     }
@@ -453,7 +456,7 @@ mod tests {
                 content_notice_id: notice.id(),
                 received_at,
                 provider_name: ListingSourceName::try_from("Antik Shop")?,
-                target: ContentNoticeReceiptTarget::ProductListing {
+                target: ContentNoticeEmailTarget::ProductListing {
                     title: Some(ProductListingTitleSnapshot::try_from("Jugendstil-Vase")?),
                 },
                 reason_category: ReasonCategory::RightsInfringement,
@@ -474,7 +477,7 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         let receipt = ContentNoticeReceipt::for_notice(&notice(None)?, OffsetDateTime::UNIX_EPOCH);
 
-        assert_eq!(ContentNoticeReceiptTarget::ListingSource, receipt.target);
+        assert_eq!(ContentNoticeEmailTarget::ListingSource, receipt.target);
         Ok(())
     }
 
@@ -485,7 +488,7 @@ mod tests {
             ContentNoticeReceipt::for_notice(&notice(Some(None))?, OffsetDateTime::UNIX_EPOCH);
 
         assert_eq!(
-            ContentNoticeReceiptTarget::ProductListing { title: None },
+            ContentNoticeEmailTarget::ProductListing { title: None },
             receipt.target
         );
         Ok(())

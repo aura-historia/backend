@@ -4,7 +4,7 @@
 use crate::template_mapping::{EmailLanguage, EmailTemplateType, FrontendLinks};
 use content_notice_core::reason_category::ReasonCategory;
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, NewsletterConfirmation,
+    ContentNoticeEmailTarget, ContentNoticeReceipt, ExternalEmailContent, NewsletterConfirmation,
 };
 use notification_service::ports::notification_delivery_repository::ExternalEmailDeliverySource;
 use serde_json::{Value, json};
@@ -63,15 +63,10 @@ fn newsletter_confirmation_data(
 /// Receipt email). `listing_target` tells a notice about one listing from one about the whole
 /// provider; `listing_title` is empty when there is no listing title to name.
 fn content_notice_receipt_data(receipt: &ContentNoticeReceipt, language: EmailLanguage) -> Value {
-    let (listing_target, listing_title) = match &receipt.target {
-        ContentNoticeReceiptTarget::ListingSource => (false, ""),
-        ContentNoticeReceiptTarget::ProductListing { title } => {
-            (true, title.as_ref().map_or("", |title| title.as_str()))
-        }
-    };
+    let (listing_target, listing_title) = target_data(&receipt.target);
     json!({
         "reference": receipt.content_notice_id.to_string(),
-        "received_at": received_at_text(receipt.received_at, language),
+        "received_at": utc_time_text(receipt.received_at, language),
         "provider_name": receipt.provider_name.as_ref(),
         "listing_target": listing_target,
         "listing_title": listing_title,
@@ -79,10 +74,21 @@ fn content_notice_receipt_data(receipt: &ContentNoticeReceipt, language: EmailLa
     })
 }
 
-/// The receipt time in UTC, written the way the email language writes dates and labelled
-/// `UTC`, because the recipient's time zone is unknown.
-fn received_at_text(received_at: OffsetDateTime, language: EmailLanguage) -> String {
-    let utc = received_at.to_offset(UtcOffset::UTC);
+/// Whether the notice is about one listing rather than the whole provider, and that listing's
+/// title, empty when there is none to name.
+fn target_data(target: &ContentNoticeEmailTarget) -> (bool, &str) {
+    match target {
+        ContentNoticeEmailTarget::ListingSource => (false, ""),
+        ContentNoticeEmailTarget::ProductListing { title } => {
+            (true, title.as_ref().map_or("", |title| title.as_str()))
+        }
+    }
+}
+
+/// A time in UTC, written the way the email language writes dates and labelled `UTC`, because
+/// the recipient's time zone is unknown.
+fn utc_time_text(time: OffsetDateTime, language: EmailLanguage) -> String {
+    let utc = time.to_offset(UtcOffset::UTC);
     let day = utc.day();
     let month = month_name(utc.month(), language);
     let year = utc.year();
@@ -249,7 +255,7 @@ mod tests {
         }
     }
 
-    fn receipt(target: ContentNoticeReceiptTarget) -> ContentNoticeReceipt {
+    fn receipt(target: ContentNoticeEmailTarget) -> ContentNoticeReceipt {
         ContentNoticeReceipt {
             content_notice_id: ContentNoticeId::new(),
             received_at: datetime!(2026-11-14 13:05:59 +01:00),
@@ -260,8 +266,8 @@ mod tests {
         }
     }
 
-    fn listing(title: Option<&str>) -> ContentNoticeReceiptTarget {
-        ContentNoticeReceiptTarget::ProductListing {
+    fn listing(title: Option<&str>) -> ContentNoticeEmailTarget {
+        ContentNoticeEmailTarget::ProductListing {
             title: title.map(|title| {
                 ProductListingTitleSnapshot::try_from(title)
                     .unwrap_or_else(|error| panic!("invalid test title: {error}"))
@@ -285,7 +291,7 @@ mod tests {
         let source = source(
             language,
             ExternalEmailContent::ContentNoticeReceipt(receipt(
-                ContentNoticeReceiptTarget::ListingSource,
+                ContentNoticeEmailTarget::ListingSource,
             )),
         );
 
@@ -353,10 +359,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case(ContentNoticeReceiptTarget::ListingSource, false)]
+    #[case(ContentNoticeEmailTarget::ListingSource, false)]
     #[case(listing(None), true)]
     fn should_tell_provider_receipts_from_untitled_listing_receipts(
-        #[case] target: ContentNoticeReceiptTarget,
+        #[case] target: ContentNoticeEmailTarget,
         #[case] listing_target: bool,
     ) {
         let source = source(
@@ -376,13 +382,13 @@ mod tests {
     #[case(EmailLanguage::Fr, "1er janvier 2027 à 00:00 UTC")]
     #[case(EmailLanguage::Es, "1 de enero de 2027 a las 00:00 UTC")]
     #[case(EmailLanguage::It, "1º gennaio 2027 alle 00:00 UTC")]
-    fn should_write_the_receipt_time_in_utc_for_the_email_language(
+    fn should_write_a_time_in_utc_for_the_email_language(
         #[case] language: EmailLanguage,
         #[case] expected: &str,
     ) {
         assert_eq!(
             expected,
-            received_at_text(datetime!(2026-12-31 19:00:30 -05:00), language)
+            utc_time_text(datetime!(2026-12-31 19:00:30 -05:00), language)
         );
     }
 

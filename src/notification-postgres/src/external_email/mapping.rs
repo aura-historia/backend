@@ -7,7 +7,7 @@ use content_notice_core::{
 use domain_primitives::object_id::ObjectIdError;
 use listing_source_core::{ListingSourceName, ListingSourceNameError};
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, ExternalEmailTemplate,
+    ContentNoticeEmailTarget, ContentNoticeReceipt, ExternalEmailContent, ExternalEmailTemplate,
     NewsletterConfirmation,
 };
 use serde::{Deserialize, Serialize};
@@ -69,20 +69,12 @@ pub(crate) fn encode_payload(
 ) -> Result<Value, ExternalEmailMappingError> {
     match content {
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
-            let (target_type, listing_title) = match &receipt.target {
-                ContentNoticeReceiptTarget::ListingSource => {
-                    (ContentNoticeTargetType::ListingSource, None)
-                }
-                ContentNoticeReceiptTarget::ProductListing { title } => (
-                    ContentNoticeTargetType::ProductListing,
-                    title.as_ref().map(|title| title.as_str().to_owned()),
-                ),
-            };
+            let (target_type, listing_title) = encode_target(&receipt.target);
             serde_json::to_value(ContentNoticeReceiptPayloadV1 {
                 content_notice_id: receipt.content_notice_id.into_uuid(),
                 received_at: receipt.received_at,
                 provider_name: receipt.provider_name.as_ref().to_owned(),
-                target_type: target_type.as_str().to_owned(),
+                target_type,
                 listing_title,
                 reason_category: receipt.reason_category.as_str().to_owned(),
             })
@@ -137,23 +129,37 @@ fn content_notice_receipt(
         received_at: payload.received_at,
         provider_name: ListingSourceName::try_from(payload.provider_name)
             .map_err(ExternalEmailMappingError::InvalidProviderName)?,
-        target: receipt_target(&payload.target_type, payload.listing_title)?,
+        target: decode_target(&payload.target_type, payload.listing_title)?,
         reason_category: ReasonCategory::from_code(&payload.reason_category)
             .ok_or(ExternalEmailMappingError::UnknownReasonCategory)?,
     })
 }
 
-fn receipt_target(
+/// The target's type code and, for a listing with a title, that title.
+fn encode_target(target: &ContentNoticeEmailTarget) -> (String, Option<String>) {
+    match target {
+        ContentNoticeEmailTarget::ListingSource => (
+            ContentNoticeTargetType::ListingSource.as_str().to_owned(),
+            None,
+        ),
+        ContentNoticeEmailTarget::ProductListing { title } => (
+            ContentNoticeTargetType::ProductListing.as_str().to_owned(),
+            title.as_ref().map(|title| title.as_str().to_owned()),
+        ),
+    }
+}
+
+fn decode_target(
     target_type: &str,
     listing_title: Option<String>,
-) -> Result<ContentNoticeReceiptTarget, ExternalEmailMappingError> {
+) -> Result<ContentNoticeEmailTarget, ExternalEmailMappingError> {
     match ContentNoticeTargetType::from_code(target_type) {
         Some(ContentNoticeTargetType::ListingSource) => match listing_title {
-            None => Ok(ContentNoticeReceiptTarget::ListingSource),
+            None => Ok(ContentNoticeEmailTarget::ListingSource),
             Some(_) => Err(ExternalEmailMappingError::ListingTitleForListingSource),
         },
         Some(ContentNoticeTargetType::ProductListing) => {
-            Ok(ContentNoticeReceiptTarget::ProductListing {
+            Ok(ContentNoticeEmailTarget::ProductListing {
                 title: listing_title
                     .map(ProductListingTitleSnapshot::try_from)
                     .transpose()
@@ -169,7 +175,7 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn receipt(target: ContentNoticeReceiptTarget) -> ExternalEmailContent {
+    fn receipt(target: ContentNoticeEmailTarget) -> ExternalEmailContent {
         ExternalEmailContent::ContentNoticeReceipt(ContentNoticeReceipt {
             content_notice_id: ContentNoticeId::try_from(
                 Uuid::parse_str("01890a5d-ac96-774b-bf1d-d5586c639f75")
@@ -184,8 +190,8 @@ mod tests {
         })
     }
 
-    fn listing(title: Option<&str>) -> ContentNoticeReceiptTarget {
-        ContentNoticeReceiptTarget::ProductListing {
+    fn listing(title: Option<&str>) -> ContentNoticeEmailTarget {
+        ContentNoticeEmailTarget::ProductListing {
             title: title.map(|title| {
                 ProductListingTitleSnapshot::try_from(title)
                     .unwrap_or_else(|error| panic!("invalid test title: {error}"))
@@ -225,7 +231,7 @@ mod tests {
     -> Result<(), ExternalEmailMappingError> {
         let titled = receipt(listing(Some("Jugendstil-Vase")));
         let untitled = receipt(listing(None));
-        let source = receipt(ContentNoticeReceiptTarget::ListingSource);
+        let source = receipt(ContentNoticeEmailTarget::ListingSource);
 
         assert_eq!(receipt_payload(), encode_payload(&titled)?);
         let mut source_payload = receipt_payload();

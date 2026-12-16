@@ -8,7 +8,7 @@ use content_notice_service::{
         ContentNoticeDetailsReaderFactory,
     },
     use_cases::queries::get_admin_content_notice::{
-        AdminContentNoticeDetails, ContentNoticeReceiptDelivery, ContentNoticeReceiptStatus,
+        AdminContentNoticeDetails, ContentNoticeEmailDelivery, ContentNoticeEmailStatus,
         CurrentContentNoticeTarget, CurrentListingSource, CurrentProductListing,
     },
 };
@@ -198,16 +198,16 @@ fn receipt_delivery(
     status: Option<String>,
     attempts: Option<i32>,
     delivered_at: Option<OffsetDateTime>,
-) -> Result<ContentNoticeReceiptDelivery, DetailsMappingError> {
+) -> Result<ContentNoticeEmailDelivery, DetailsMappingError> {
     let (Some(status), Some(attempts)) = (status, attempts) else {
         return Err(DetailsMappingError::ReceiptWithoutDelivery);
     };
     let status =
-        ContentNoticeReceiptStatus::from_code(&status).ok_or(DetailsMappingError::ReceiptStatus)?;
-    if (status == ContentNoticeReceiptStatus::Delivered) != delivered_at.is_some() {
+        ContentNoticeEmailStatus::from_code(&status).ok_or(DetailsMappingError::ReceiptStatus)?;
+    if (status == ContentNoticeEmailStatus::Delivered) != delivered_at.is_some() {
         return Err(DetailsMappingError::ReceiptDeliveredAt);
     }
-    Ok(ContentNoticeReceiptDelivery {
+    Ok(ContentNoticeEmailDelivery {
         status,
         attempts: u32::try_from(attempts).map_err(|_| DetailsMappingError::ReceiptAttempts)?,
         delivered_at,
@@ -318,15 +318,15 @@ mod tests {
     fn should_map_receipt_delivery_and_fail_closed_on_invalid_values() {
         let delivered_at = OffsetDateTime::UNIX_EPOCH;
         assert_eq!(
-            ContentNoticeReceiptDelivery {
-                status: ContentNoticeReceiptStatus::Delivered,
+            ContentNoticeEmailDelivery {
+                status: ContentNoticeEmailStatus::Delivered,
                 attempts: 1,
                 delivered_at: Some(delivered_at),
             },
             receipt_delivery(Some("DELIVERED".into()), Some(1), Some(delivered_at)).unwrap()
         );
         assert_eq!(
-            ContentNoticeReceiptStatus::Failed,
+            ContentNoticeEmailStatus::Failed,
             receipt_delivery(Some("FAILED".into()), Some(5), None)
                 .unwrap()
                 .status

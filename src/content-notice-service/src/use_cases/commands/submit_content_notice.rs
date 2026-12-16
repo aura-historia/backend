@@ -490,8 +490,7 @@ mod tests {
     use listing_source_core::ListingSourceName;
     use localization::Language;
     use notification_core::{
-        external_email::ContentNoticeReceiptTarget,
-        external_email_message_id::ExternalEmailMessageId,
+        external_email::ContentNoticeEmailTarget, external_email_message_id::ExternalEmailMessageId,
     };
     use notification_service::ports::external_email_outbox::{
         ExternalEmailEnqueueOutcome, ExternalEmailErasure,
@@ -1441,7 +1440,7 @@ mod tests {
                     content_notice_id: notice.id(),
                     received_at: NOW,
                     provider_name: ListingSourceName::try_from("Antik Shop").unwrap(),
-                    target: ContentNoticeReceiptTarget::ProductListing {
+                    target: ContentNoticeEmailTarget::ProductListing {
                         title: Some(
                             ProductListingTitleSnapshot::try_from("Jugendstil-Vase").unwrap()
                         ),

@@ -32,7 +32,7 @@ use content_notice_service::{
             SubmitContentNoticeResult, SubmitContentNoticeUseCase,
         },
         queries::get_admin_content_notice::{
-            AdminContentNoticeDetails, ContentNoticeReceiptDelivery, ContentNoticeReceiptStatus,
+            AdminContentNoticeDetails, ContentNoticeEmailDelivery, ContentNoticeEmailStatus,
             CurrentListingSource, CurrentProductListing,
         },
     },
@@ -419,24 +419,24 @@ async fn should_show_the_receipt_delivery_as_pending_delivered_or_failed() {
     };
 
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Pending,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Pending,
             attempts: 0,
             delivered_at: None,
         }),
         receipt(pending).await
     );
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Delivered,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Delivered,
             attempts: 1,
             delivered_at: Some(time::macros::datetime!(2026-11-14 12:00:05 UTC)),
         }),
         receipt(delivered).await
     );
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Failed,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Failed,
             attempts: 5,
             delivered_at: None,
         }),

@@ -42,7 +42,7 @@ pub struct AdminContentNoticeDetails {
     pub updated: OffsetDateTime,
     pub current_target: CurrentContentNoticeTarget,
     /// The delivery of the notice's receipt email; `None` only when no receipt was enqueued.
-    pub receipt: Option<ContentNoticeReceiptDelivery>,
+    pub receipt: Option<ContentNoticeEmailDelivery>,
 }
 
 /// What a notice holds, as the admin detail shows it: everything that was submitted and the
@@ -79,21 +79,21 @@ impl From<ContentNotice> for AdminContentNoticeView {
     }
 }
 
-/// Where the receipt email to the notifier stands, read from the notification delivery
-/// pipeline. A `Failed` receipt was not delivered and is not retried; admins answer the
-/// notifier from the contact mailbox.
+/// Where an email to the notifier stands, read from the notification delivery pipeline. A
+/// `Failed` email was not delivered and is not retried; admins answer the notifier from the
+/// contact mailbox.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContentNoticeReceiptDelivery {
-    pub status: ContentNoticeReceiptStatus,
+pub struct ContentNoticeEmailDelivery {
+    pub status: ContentNoticeEmailStatus,
     /// Send attempts so far.
     pub attempts: u32,
     /// Present exactly when the status is `Delivered`.
     pub delivered_at: Option<OffsetDateTime>,
 }
 
-/// The delivery status of a receipt email, with the delivery pipeline's codes.
+/// The delivery status of an email to the notifier, with the delivery pipeline's codes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ContentNoticeReceiptStatus {
+pub enum ContentNoticeEmailStatus {
     /// Waiting for its first or next attempt.
     Pending,
     /// An attempt is in progress or its outcome is uncertain. Like `Pending`, it persists while
@@ -104,7 +104,7 @@ pub enum ContentNoticeReceiptStatus {
     Failed,
 }
 
-impl ContentNoticeReceiptStatus {
+impl ContentNoticeEmailStatus {
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Pending => "PENDING",
@@ -610,17 +610,17 @@ mod tests {
     #[test]
     fn should_round_trip_every_receipt_status_code() {
         for status in [
-            ContentNoticeReceiptStatus::Pending,
-            ContentNoticeReceiptStatus::Processing,
-            ContentNoticeReceiptStatus::Delivered,
-            ContentNoticeReceiptStatus::Failed,
+            ContentNoticeEmailStatus::Pending,
+            ContentNoticeEmailStatus::Processing,
+            ContentNoticeEmailStatus::Delivered,
+            ContentNoticeEmailStatus::Failed,
         ] {
             assert_eq!(
                 Some(status),
-                ContentNoticeReceiptStatus::from_code(status.as_str())
+                ContentNoticeEmailStatus::from_code(status.as_str())
             );
         }
-        assert_eq!(None, ContentNoticeReceiptStatus::from_code("pending"));
-        assert_eq!(None, ContentNoticeReceiptStatus::from_code("SUPPRESSED"));
+        assert_eq!(None, ContentNoticeEmailStatus::from_code("pending"));
+        assert_eq!(None, ContentNoticeEmailStatus::from_code("SUPPRESSED"));
     }
 }

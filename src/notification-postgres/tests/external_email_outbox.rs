@@ -4,7 +4,7 @@ use content_notice_core::reason_category::ReasonCategory;
 use listing_source_core::ListingSourceName;
 use localization::Language;
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, ExternalEmailOrigin,
+    ContentNoticeEmailTarget, ContentNoticeReceipt, ExternalEmailContent, ExternalEmailOrigin,
     ExternalEmailRecipient,
 };
 use notification_postgres::SqlxExternalEmailOutboxFactory;
@@ -37,7 +37,7 @@ fn request(origin: ExternalEmailOrigin, provider_name: &str) -> ExternalEmailReq
             received_at: time::OffsetDateTime::UNIX_EPOCH,
             provider_name: ListingSourceName::try_from(provider_name)
                 .unwrap_or_else(|error| panic!("invalid test provider name: {error}")),
-            target: ContentNoticeReceiptTarget::ListingSource,
+            target: ContentNoticeEmailTarget::ListingSource,
             reason_category: ReasonCategory::Other,
         }),
         origin,

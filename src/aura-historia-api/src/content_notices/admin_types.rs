@@ -5,7 +5,7 @@ use content_notice_core::{
 };
 use content_notice_service::use_cases::queries::{
     get_admin_content_notice::{
-        AdminContentNoticeDetails, ContentNoticeReceiptDelivery, CurrentContentNoticeTarget,
+        AdminContentNoticeDetails, ContentNoticeEmailDelivery, CurrentContentNoticeTarget,
         CurrentListingSource, CurrentProductListing,
     },
     list_admin_content_notices::ContentNoticeSummary,
@@ -113,13 +113,13 @@ pub(super) struct AdminContentNoticeDetailsData {
     good_faith_statement: &'static str,
     /// Omitted only when no receipt was enqueued, as for a notice without an email address.
     #[serde(skip_serializing_if = "Option::is_none")]
-    receipt: Option<ReceiptData>,
+    receipt: Option<EmailDeliveryData>,
 }
 
-/// The delivery of the receipt email to the notifier.
+/// The delivery of an email to the notifier.
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ReceiptData {
+struct EmailDeliveryData {
     status: &'static str,
     attempts: u32,
     #[serde(
@@ -217,13 +217,13 @@ impl From<AdminContentNoticeDetails> for AdminContentNoticeDetailsData {
                 .collect(),
             submitter: (&notice.submitter).into(),
             good_faith_statement: notice.good_faith_statement_version.as_str(),
-            receipt: details.receipt.map(ReceiptData::from),
+            receipt: details.receipt.map(EmailDeliveryData::from),
         }
     }
 }
 
-impl From<ContentNoticeReceiptDelivery> for ReceiptData {
-    fn from(receipt: ContentNoticeReceiptDelivery) -> Self {
+impl From<ContentNoticeEmailDelivery> for EmailDeliveryData {
+    fn from(receipt: ContentNoticeEmailDelivery) -> Self {
         Self {
             status: receipt.status.as_str(),
             attempts: receipt.attempts,
@@ -417,7 +417,7 @@ mod tests {
         };
         use content_notice_service::{
             ports::ContentNoticeStorageVersion,
-            use_cases::queries::get_admin_content_notice::ContentNoticeReceiptStatus,
+            use_cases::queries::get_admin_content_notice::ContentNoticeEmailStatus,
         };
         use listing_source_core::{ListingSourceName, ListingSourceSlugId};
         use localization::Language;
@@ -568,7 +568,7 @@ mod tests {
                         product_listing: None,
                     },
                 );
-                details.receipt = Some(ContentNoticeReceiptDelivery {
+                details.receipt = Some(ContentNoticeEmailDelivery {
                     status,
                     attempts,
                     delivered_at,
@@ -578,7 +578,7 @@ mod tests {
 
             assert_eq!(
                 json!({"status": "PENDING", "attempts": 0}),
-                receipt(ContentNoticeReceiptStatus::Pending, 0, None)
+                receipt(ContentNoticeEmailStatus::Pending, 0, None)
             );
             assert_eq!(
                 json!({
@@ -587,14 +587,14 @@ mod tests {
                     "deliveredAt": "2026-11-13T10:44:20.5Z",
                 }),
                 receipt(
-                    ContentNoticeReceiptStatus::Delivered,
+                    ContentNoticeEmailStatus::Delivered,
                     1,
                     Some(datetime!(2026-11-13 10:44:20.5 UTC))
                 )
             );
             assert_eq!(
                 json!({"status": "FAILED", "attempts": 5}),
-                receipt(ContentNoticeReceiptStatus::Failed, 5, None)
+                receipt(ContentNoticeEmailStatus::Failed, 5, None)
             );
         }
 
