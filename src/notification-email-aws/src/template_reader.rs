@@ -1164,6 +1164,9 @@ mod tests {
         reply: &'static str,
         courts: &'static str,
         reason_label: &'static str,
+        /// A promise that the target stays removed, which an approval cannot give: an
+        /// administrator can reinstate the source or lift the takedown later.
+        permanence: &'static str,
     }
 
     const DE_DECISION: DecisionTexts = DecisionTexts {
@@ -1171,30 +1174,35 @@ mod tests {
         reply: "antworten Sie auf diese E-Mail",
         courts: "zuständigen Gerichten",
         reason_label: "BEGRÜNDUNG UNSERER ENTSCHEIDUNG",
+        permanence: "nicht erneut aufgeführt",
     };
     const EN_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "no automated means were used",
         reply: "reply to this email",
         courts: "competent courts",
         reason_label: "REASON FOR OUR DECISION",
+        permanence: "not be listed again",
     };
     const ES_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "no se han utilizado medios automatizados",
         reply: "responda a este correo electrónico",
         courts: "tribunales competentes",
         reason_label: "MOTIVOS DE NUESTRA DECISIÓN",
+        permanence: "a publicarse",
     };
     const FR_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "aucun moyen automatisé n’a été utilisé",
         reply: "répondez à cet e-mail",
         courts: "juridictions compétentes",
         reason_label: "MOTIFS DE NOTRE DÉCISION",
+        permanence: "plus référencé",
     };
     const IT_DECISION: DecisionTexts = DecisionTexts {
         reviewed: "non sono stati utilizzati mezzi automatizzati",
         reply: "risponda a questa e-mail",
         courts: "tribunali competenti",
         reason_label: "MOTIVI DELLA NOSTRA DECISIONE",
+        permanence: "più pubblicat",
     };
 
     #[rstest::rstest]
@@ -1245,6 +1253,10 @@ mod tests {
         for approved in [listing, untitled, source] {
             assert!(!approved.contains(texts.reason_label));
             assert!(!approved.contains("Verstoß"));
+            assert!(
+                !approved.contains(texts.permanence),
+                "an approval promises no permanent removal: {approved}"
+            );
         }
         for rejected in [rejected_listing, rejected_source] {
             assert!(rejected.contains(texts.reason_label));

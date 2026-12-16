@@ -193,8 +193,9 @@ decision is still recorded.
 - **Content:** the receipt's data from Aura Historia's side, with the decision time in UTC in
   place of the receipt time: the reference, the provider name and what the notice covered (the
   listing with its snapshot title, or the whole provider). An approval says the target was
-  removed and will not be listed again; a rejection says it stays and adds the administrator's
-  reason, escaped, with its line breaks kept. Nothing the notifier typed is echoed.
+  removed and promises no more, since an administrator can reinstate the source or lift the
+  takedown; a rejection says it stays and adds the administrator's reason, escaped, with its line
+  breaks kept. Nothing the notifier typed is echoed.
   [`ExternalEmailContent::content_notice_decision`](../src/notification-core/src/external_email.rs)
   owns that selection.
 - **Redress:** every decision email says that a person reviewed the notice and no automated
