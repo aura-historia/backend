@@ -589,6 +589,10 @@ fn digest_template_data(
                         snapshot.title.map(|title| title.payload.to_string()),
                         presented_image_url(source, snapshot.image, snapshot.content_policy),
                     );
+                    card["price"] = json!(price_text(snapshot.price, language));
+                    card["availability"] = json!(snapshot.availability.and_then(|availability| {
+                        noteworthy_availability_text(availability, language.as_language())
+                    }));
                     card["searches"] = json!([]);
                     card
                 });
@@ -655,6 +659,28 @@ fn price_text(price: Option<ProductListingPrice>, language: EmailLanguage) -> Op
         }
         .to_owned(),
     })
+}
+
+/// The availability a saved-search alert names. A listing that is plainly available is what a
+/// reader expects and needs no line, and one that cannot be bought is not discovered at all, so
+/// only the states that change how the reader can get the piece are worth the space.
+fn noteworthy_availability_text(
+    availability: ListingAvailability,
+    language: Language,
+) -> Option<&'static str> {
+    match availability {
+        ListingAvailability::LimitedAvailability
+        | ListingAvailability::Reserved
+        | ListingAvailability::BackOrder
+        | ListingAvailability::MadeToOrder
+        | ListingAvailability::PreOrder
+        | ListingAvailability::PreSale => Some(availability_text(availability, language)),
+        ListingAvailability::Available
+        | ListingAvailability::InStock
+        | ListingAvailability::Unavailable
+        | ListingAvailability::OutOfStock
+        | ListingAvailability::SoldOut => None,
+    }
 }
 
 fn availability_text(availability: ListingAvailability, language: Language) -> &'static str {
@@ -1489,6 +1515,103 @@ mod tests {
         flags.sort();
         assert_eq!(vec![Some(false), Some(true)], flags);
         Ok(())
+    }
+
+    #[test]
+    fn should_show_the_price_and_noteworthy_availability_of_each_digest_card()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut source = source(false, None)?;
+        let NotificationContent::Watchlist { snapshot, .. } = source.content.clone() else {
+            return Err("fixture is not a watchlist notification".into());
+        };
+        let member = |name: &str,
+                      price: Option<ProductListingPrice>,
+                      availability: Option<ListingAvailability>|
+         -> Result<NotificationContent, Box<dyn std::error::Error>> {
+            Ok(NotificationContent::SearchFilter {
+                origin_event_id: EventId::new(),
+                product_listing_id: ProductListingId::new(),
+                user_search_filter_id:
+                    search_filter_core::user_search_filter_id::UserSearchFilterId::new(),
+                snapshot: ProductListingNotificationSnapshot {
+                    listing_source_name: ListingSourceName::try_from(name)?,
+                    price,
+                    availability,
+                    ..snapshot.clone()
+                },
+                user_search_filter_name: "Art Nouveau".into(),
+            })
+        };
+        source.saved_search_digest = Some(
+            notification_service::saved_search_digest::SavedSearchEmailDigest {
+                digest_id: notification_core::saved_search_digest_id::SavedSearchDigestId::new(),
+                window_end: time::OffsetDateTime::UNIX_EPOCH,
+                members: vec![
+                    member(
+                        "Reserved",
+                        Some(Price::new(MonetaryAmount::from(480_000_u64), Currency::Eur).into()),
+                        Some(ListingAvailability::Reserved),
+                    )?,
+                    member(
+                        "Plainly available",
+                        Some(ProductListingPrice::OnRequest),
+                        Some(ListingAvailability::Available),
+                    )?,
+                    member("Nothing stated", None, None)?,
+                    member(
+                        "Without price",
+                        None,
+                        Some(ListingAvailability::LimitedAvailability),
+                    )?,
+                ],
+            },
+        );
+
+        let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+
+        let facts = data["listings"]
+            .as_array()
+            .ok_or("digest listings")?
+            .iter()
+            .map(|card| {
+                (
+                    card["listing_source_name"].as_str().unwrap_or_default(),
+                    (card["price"].as_str(), card["availability"].as_str()),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        assert_eq!(
+            HashMap::from([
+                ("Reserved", (Some("4.800,00 €"), Some("Reserviert"))),
+                ("Plainly available", (Some("Preis auf Anfrage"), None)),
+                ("Nothing stated", (None, None)),
+                ("Without price", (None, Some("Begrenzt verfügbar"))),
+            ]),
+            facts
+        );
+        Ok(())
+    }
+
+    #[rstest]
+    #[case(ListingAvailability::LimitedAvailability, Some("Limited availability"))]
+    #[case(ListingAvailability::Reserved, Some("Reserved"))]
+    #[case(ListingAvailability::BackOrder, Some("Backorder"))]
+    #[case(ListingAvailability::MadeToOrder, Some("Made to order"))]
+    #[case(ListingAvailability::PreOrder, Some("Pre-order"))]
+    #[case(ListingAvailability::PreSale, Some("Presale"))]
+    #[case(ListingAvailability::Available, None)]
+    #[case(ListingAvailability::InStock, None)]
+    #[case(ListingAvailability::Unavailable, None)]
+    #[case(ListingAvailability::OutOfStock, None)]
+    #[case(ListingAvailability::SoldOut, None)]
+    fn should_name_only_the_availability_that_changes_how_a_piece_can_be_had(
+        #[case] availability: ListingAvailability,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(
+            expected,
+            noteworthy_availability_text(availability, Language::En)
+        );
     }
 
     #[test]

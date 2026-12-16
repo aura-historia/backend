@@ -518,8 +518,12 @@ Delivery rereads current account status, filter ownership/active state/notificat
 listing existence/lifecycle/current event and current content assessment. Existing
 image-consent presentation rules and recipient lookup apply. If no members remain
 eligible, delivery ends with the existing missing-source suppression outcome, never
-as delivered. Email snapshots retain localized content and search labels, while
-current restrictions can remove members or images. Rendering orders cards by listing
+as delivered. Email snapshots retain localized content, search labels and the listing's price and
+availability as of the match, while current restrictions can remove members or images. A member
+whose listing has a newer event is dropped, so a card shows the state it was matched on. A card
+shows the price in the reader's number format and names an availability only when it changes how
+the piece can be had (limited, reserved, back order, made to order, pre-order, presale); it shows
+neither when the listing stated none. Rendering orders cards by listing
 identity and labels by filter identity, displays at most 20 distinct listings and
 states the preview and total counts. All eligible per-filter members remain enrolled;
 links lead to the complete saved searches and their notification settings. Text is

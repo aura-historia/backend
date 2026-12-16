@@ -394,8 +394,8 @@ async fn create_notification(
                     title: (!product.titles.is_empty()).then_some(product.titles),
                     image: product.image.map(|image| image.url().clone()),
                     content_policy,
-                    price: None,
-                    availability: None,
+                    price: product.pricing.price,
+                    availability: product.availability,
                     url: product.url,
                     view_link: product.view_link,
                 },
@@ -496,6 +496,7 @@ mod tests {
         listing_lifecycle::ListingLifecycle,
         product_listing::ProductListingPricing,
         product_listing_image::ProductListingImage,
+        product_listing_price::ProductListingPrice,
         product_listing_slug_id::ProductListingSlugId,
         source_listing_id::SourceListingId,
     };
@@ -520,6 +521,7 @@ mod tests {
         notification_commit_counts: Vec<usize>,
         notification_content_policies: Vec<Option<ContentPolicyDecision>>,
         notification_external_deliveries: Vec<ExternalDeliveryRequest>,
+        notification_listing_facts: Vec<(Option<ProductListingPrice>, Option<ListingAvailability>)>,
         content_assessment_reads: usize,
     }
 
@@ -746,6 +748,16 @@ mod tests {
                         .map(|notification| notification.external_delivery),
                 );
                 state
+                    .notification_listing_facts
+                    .extend(notifications.iter().filter_map(|notification| {
+                        match notification.notification.content() {
+                            NotificationContent::SearchFilter { snapshot, .. } => {
+                                Some((snapshot.price, snapshot.availability))
+                            }
+                            _ => None,
+                        }
+                    }));
+                state
                     .notification_content_policies
                     .extend(notifications.iter().filter_map(|notification| {
                         match notification.notification.content() {
@@ -941,6 +953,42 @@ mod tests {
                 "run end {matching_run_end:?}, email requested {external_delivery_requested}"
             );
         }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_snapshot_the_price_and_availability_the_listing_had_when_it_matched()
+    -> Result<(), Box<dyn Error>> {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (command, match_source, mut product) = sources()?;
+        let price = ProductListingPrice::Monetary(money::Price::new(
+            money::MonetaryAmount::from(480_000_u64),
+            money::Currency::Eur,
+        ));
+        product.pricing.price = Some(price);
+        product.availability = Some(ListingAvailability::Reserved);
+        let handler = GenerateSearchFilterMatchNotificationHandler::new(
+            TestUnitOfWork(Arc::clone(&state)),
+            MatchSources::Found(Some(match_source)),
+            ProductListingSources(Some(product)),
+            Tiers,
+            content_assessments(
+                &state,
+                ContentAssessmentOutcome::Found(Some(ContentPolicyDecision::Allowed)),
+            ),
+            Notifications(Arc::clone(&state)),
+            TestDigests::default(),
+        );
+
+        handler.execute(command).await?;
+
+        let state = state
+            .lock()
+            .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
+        assert_eq!(
+            vec![(Some(price), Some(ListingAvailability::Reserved))],
+            state.notification_listing_facts
+        );
         Ok(())
     }
 

@@ -213,6 +213,8 @@ async fn digest_waits_for_filters_and_selection_recovers_persisted_matches_and_f
         let first = seed_filter(&pool, user).await?;
         let second = seed_filter(&pool, user).await?;
         let (listing, origin) = seed_product(&pool).await?;
+        sqlx::query("UPDATE product_listings SET price_kind = 'MONETARY', price_amount = 480000, price_currency = 'EUR', availability = 'RESERVED' WHERE product_listing_id = $1")
+            .bind(listing.as_uuid()).execute(&pool).await?;
         let end = seed_digest_run(&pool, user, &[first, second]).await?;
         let use_case = compose_search_filter_match_notification_use_case(pool.clone());
         let handler = Arc::new(SearchFilterMatchNotificationJobs::new(use_case.clone()));
@@ -244,7 +246,14 @@ async fn digest_waits_for_filters_and_selection_recovers_persisted_matches_and_f
         let repository = notification_postgres::SqlxNotificationDeliveryRepository::new(pool.clone());
         let now = time::OffsetDateTime::now_utc();
         let ClaimNotificationDeliveryOutcome::Claimed { delivery, source } = repository.claim_and_load_source(id, now, now + time::Duration::minutes(5), uuid::Uuid::now_v7()).await? else { panic!("expected digest claim") };
-        assert_eq!(2, user_source(*source).saved_search_digest.unwrap().members.len());
+        let members = user_source(*source).saved_search_digest.unwrap().members;
+        assert_eq!(2, members.len());
+        for member in members {
+            let notification_core::notification::NotificationContent::SearchFilter { snapshot, .. } = member else { panic!("expected a search filter member") };
+            let Some(product_listing_core::product_listing_price::ProductListingPrice::Monetary(price)) = snapshot.price else { panic!("expected the matched listing's price") };
+            assert_eq!((480_000, "EUR"), (u64::from(price.monetary_amount), price.currency.as_str()));
+            assert_eq!(Some(product_listing_core::listing_availability::ListingAvailability::Reserved), snapshot.availability);
+        }
         // Accepted provider result and its exact lease survive a lost commit response.
         assert!(repository.mark_delivered(id, delivery.lease_token, "test-provider-accepted", now).await?);
         assert!(repository.mark_delivered(id, delivery.lease_token, "test-provider-accepted", now).await?);
