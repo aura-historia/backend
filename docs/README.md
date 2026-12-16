@@ -10,6 +10,7 @@ choices, safety rules and operator procedures—not every type, setting or imple
 | Persistence integrity, concurrency and authority | [Storage](storage.md) |
 | Listing semantics and ingestion guarantees | [ProductListing](product-listing.md) |
 | Listing source withdrawal and reinstatement: public visibility, ingestion refusal, the listings job | [Listing sources](listing-sources.md) |
+| Which businesses we list: scope, partner admission, discovery onboarding and crawl eligibility | [Provider eligibility](provider-eligibility.md) |
 | Advertised shipping/collection terms, profile selection and pure assessment | [Shipping](shipping.md) |
 | Durable ID format and prefixes | [Object IDs](object-ids.md) |
 | Geographic assertions, reference releases, comparison and geocoding/provider retention | [Geography](geography.md) |
