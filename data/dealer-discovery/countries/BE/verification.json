@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-16-be-final",
-  "verifiedAt": "2026-12-16T06:56:16.985501Z",
-  "scope": "FULL",
+  "run": "2026-12-16-be-08",
+  "verifiedAt": "2026-12-16T14:38:57.352011Z",
+  "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-16T06:56:16.985501Z",
-  "dealersCheckedThisRun": 195,
-  "dealersReused": 0,
+  "dealersCheckedThisRun": 4,
+  "dealersReused": 199,
   "counts": {
-    "parties": 194,
-    "listingSources": 195,
-    "locations": 225,
-    "logos": 108,
-    "identifiedPlatforms": 130,
-    "deliveryProfiles": 97,
-    "emptyIngestionMethods": 195,
+    "parties": 202,
+    "listingSources": 203,
+    "locations": 233,
+    "logos": 113,
+    "identifiedPlatforms": 136,
+    "deliveryProfiles": 102,
+    "emptyIngestionMethods": 203,
     "ingestionConfigured": 0,
-    "excluded": 595,
-    "deferred": 180
+    "excluded": 606,
+    "deferred": 192
   },
   "environmentCounts": {
-    "parties": 6824,
-    "listingSources": 6888
+    "parties": 6847,
+    "listingSources": 6911
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -2565,12 +2565,116 @@
       "verified": true,
       "verifiedAt": "2026-12-16T06:56:16.980714Z",
       "observationDigest": "fb61abbfcf0a651236977489a6a8c7a4808462d34eaf5c578a390cc74f7f30ac"
+    },
+    {
+      "domain": "numismaticavici.com",
+      "listingSourceId": "ls_01m9ytjx9pe55sj88p3jw2x13t",
+      "partyId": "pty_01m9ytjx9mebpt5wv5s7qk4mkg",
+      "locations": 1,
+      "logo": true,
+      "platform": "ODOO",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:30:37.825964Z",
+      "observationDigest": "0f7b153588f44d7e3c151bfc7bcd5aae1d3697ceb52fcf38cae9ef4001d672a7"
+    },
+    {
+      "domain": "heart4darkness.com",
+      "listingSourceId": "ls_01m9zm3gpkedts6t2m1t7c99b4",
+      "partyId": "pty_01m9zm3gp0e7tbjnq5zm88vkpn",
+      "locations": 1,
+      "logo": true,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:30:37.780207Z",
+      "observationDigest": "23f9a5a6b679fa20c2bd73586f845fce7ef7caaff37df2c06bfb07d1a18c31fe"
+    },
+    {
+      "domain": "posterissim.com",
+      "listingSourceId": "ls_01m9zm3hsyeg285xgd5em9e9qz",
+      "partyId": "pty_01m9zm3hsne2r8bxp7fdgppxy4",
+      "locations": 1,
+      "logo": true,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:30:37.822788Z",
+      "observationDigest": "22a4ae4cd8c84e22bdb40f2852c5a41df4005a54be1c9437f074fe7f5eced9cd"
+    },
+    {
+      "domain": "bazarnadar.bigcartel.com",
+      "listingSourceId": "ls_01m9zm3k3hej1r7svh2rqbqbvz",
+      "partyId": "pty_01m9zm3k3ee66bzna37936yg6e",
+      "locations": 1,
+      "logo": true,
+      "platform": "BIGCARTEL",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:30:38.083122Z",
+      "observationDigest": "b0069e269deca3ae5aea5c307dae13575d9dd578c3cc69eb12b77157a34342e6"
+    },
+    {
+      "domain": "arduinen-hoekje.be",
+      "listingSourceId": "ls_01m9zmjpbgebqawhez6m8ywpja",
+      "partyId": "pty_01m9zmjpbfe1nbcq3av2eyqevw",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:38:57.101609Z",
+      "observationDigest": "a0ad7cef8fbc8f392be5272055259eeeba19675fc92f51ad47e95585ab41b2c5"
+    },
+    {
+      "domain": "galleryk7.com",
+      "listingSourceId": "ls_01m9zmjq6cerntga2rw3qj9bhd",
+      "partyId": "pty_01m9zmjq6be2xrhh01etmcwjdm",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:38:57.149064Z",
+      "observationDigest": "6756cac2b14250fb1c7c594e66b4ca6a9bc47544a9a55c2fdd1a1acb9e227ee1"
+    },
+    {
+      "domain": "palmyreantiquites.com",
+      "listingSourceId": "ls_01m9zmjr9eepetryw2waat9dzp",
+      "partyId": "pty_01m9zmjr9dewgvakbahappjq0m",
+      "locations": 1,
+      "logo": false,
+      "platform": "WIX",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:38:57.110444Z",
+      "observationDigest": "17a180374083c2284eb498acdae9867721fac2d44e2b534f2a7b6171a9777ac2"
+    },
+    {
+      "domain": "milleseptantebooks.com",
+      "listingSourceId": "ls_01m9zmjs5feg08p4f7tsmzhm1e",
+      "partyId": "pty_01m9zmjs5eev1s8nb4kgd76jr1",
+      "locations": 1,
+      "logo": true,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T14:38:57.347177Z",
+      "observationDigest": "c97834740bd3ab37074e28ba99560b69e8d946964f9278b0117ecf4ffecf7ba2"
     }
   ],
   "newLocationReadback": [
     {
-      "domain": "antiekbenelux.be",
-      "id": "ploc_01m9yswpp6erm9x20ef3v86nkc",
+      "domain": "arduinen-hoekje.be",
+      "id": "ploc_01m9zmjpgnenrbym9x9ae04gpw",
       "isPremisesPoint": true,
       "country": "BE",
       "subdivision": "BE-VLG",
@@ -2578,8 +2682,8 @@
       "resolutionReason": "REVIEWED"
     },
     {
-      "domain": "memorasia.be",
-      "id": "ploc_01m9yswr57ewk8k38y1ynb35ky",
+      "domain": "galleryk7.com",
+      "id": "ploc_01m9zmjqb8eykbyrwg4b2ppts7",
       "isPremisesPoint": true,
       "country": "BE",
       "subdivision": "BE-VLG",
@@ -2587,34 +2691,22 @@
       "resolutionReason": "REVIEWED"
     },
     {
-      "domain": "memorasia.be",
-      "id": "ploc_01m9yswravej1tnc29c4dtdysg",
+      "domain": "palmyreantiquites.com",
+      "id": "ploc_01m9zmjrebe309w7pgh04g0x4c",
+      "isPremisesPoint": true,
+      "country": "BE",
+      "subdivision": "BE-WAL",
+      "hasSelectedCandidate": true,
+      "resolutionReason": "REVIEWED"
+    },
+    {
+      "domain": "milleseptantebooks.com",
+      "id": "ploc_01m9zmjsahem48z2k78zsshp3e",
       "isPremisesPoint": true,
       "country": "BE",
       "subdivision": "BE-BRU",
       "hasSelectedCandidate": true,
       "resolutionReason": "REVIEWED"
-    },
-    {
-      "domain": "per-antico.com",
-      "id": "ploc_01m9yt02abev0vyds21xhk1wsx",
-      "isPremisesPoint": true,
-      "country": "BE",
-      "subdivision": "BE-VLG",
-      "hasSelectedCandidate": true,
-      "resolutionReason": "REVIEWED"
-    },
-    {
-      "domain": "jukebox-cools.be",
-      "id": "ploc_01m9yt2f9eecqt7n9b03e94rnj",
-      "isPremisesPoint": false,
-      "country": "BE",
-      "subdivision": "BE-VLG",
-      "hasSelectedCandidate": false,
-      "resolutionReason": "NO_POSTAL_MATCH",
-      "candidatePostalCodes": [
-        "3970"
-      ]
     }
   ],
   "paidDataSpendThisRunUsd": 0,
@@ -2623,7 +2715,7 @@
     "estimatedEligible": {
       "dealers": 215
     },
-    "note": "Pooled-prior estimate, 2026-12-16 Belgian round 6: 215 distinct independent Belgian antiques and historical decorative-arts operators with inspectable first-party sale catalogues, plausible range 205–230. Verified eligible own-site inventory is now 195 (90.7%). The two continuation rounds added Antiek BeNeLux, Memorasia, Per Antico and Jukebox Cools. Regional and association searches, dealer profiles traced to native domains, and specialist searches for historic glass, antiques, clocks and jukeboxes continue to support the range. Residual candidates have largely been repeats, marketplace-only stock, temporarily inaccessible native shops or mixed catalogues without a verified historical majority. Coverage is for distinct own-site operators, excluding legacy marketplace-only profiles. Public mapped ingestion coverage is a separate live measure.",
+    "note": "Pooled-prior estimate, 2026-12-16 Belgian round 8: 215 distinct independent Belgian antiques and historical decorative-arts operators with inspectable first-party sale catalogues, plausible range 205–230. Verified eligible own-site inventory is now 203 (94.4%). The latest additions were Het Arduinen Hoekje, Gallery K7, Palmyre Antiquités and Mille Septante Books. Targeted searches and merchant referrals found original stock in architectural antiques, antiques and decorative boxes, and rare books. Broader carpet, lace and instrument leads mostly lacked a current historical-majority catalogue, and other residual leads were previously known, external sellers, ambiguous or unavailable. The new evidence supports holding the point estimate and range. Public mapped ingestion coverage is measured separately.",
     "estimatedAt": "2026-12-15T09:35:21.997782Z"
   }
 }

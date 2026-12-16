@@ -1,31 +1,31 @@
 {
-  "run": "2026-12-16-ch-continue",
-  "checkedAt": "2026-12-16T06:54:08.366634Z",
+  "run": "2026-12-16-ch-r6",
+  "checkedAt": "2026-12-16T14:45:09.916166Z",
   "scope": "ROOT_AND_HOSTED_COUNTRY",
   "status": "VERIFIED",
   "verified": true,
   "countryComplete": true,
   "ledgerCounts": {
-    "parties": 241,
-    "listingSources": 245,
-    "locations": 288,
+    "parties": 243,
+    "listingSources": 247,
+    "locations": 290,
     "logos": 175,
-    "identifiedPlatforms": 195,
-    "deliveryProfiles": 145,
-    "excluded": 613,
-    "deferred": 226
+    "identifiedPlatforms": 197,
+    "deliveryProfiles": 146,
+    "excluded": 628,
+    "deferred": 236
   },
   "liveIngestionCounts": {
-    "emptyIngestionMethods": 12,
+    "emptyIngestionMethods": 14,
     "ingestionConfigured": 233
   },
   "catalogueCounts": {
-    "dealerSources": 271,
+    "dealerSources": 273,
     "monitoredDealerSources": 259,
     "knownLegacyMarketplaceSources": 0,
     "estimatedEligibleDealers": 300
   },
-  "rootFullVerifiedAt": "2026-12-16T06:53:36.322589Z",
+  "rootFullVerifiedAt": "2026-12-16T14:45:03.237329Z",
   "hostedResources": [
     {
       "domain": "degussa.com",
@@ -39,7 +39,7 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-16T06:54:08.080634Z",
+      "verifiedAt": "2026-12-16T14:45:09.590672Z",
       "observationDigest": "0ff772592359dfe89d389d48199d7a7e43301472b14ef940d3fd795ebdfcc349"
     }
   ],

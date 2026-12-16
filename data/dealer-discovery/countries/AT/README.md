@@ -2,7 +2,7 @@
 
 Country: Austria, ISO 3166-1 alpha-2 **AT**. Continuous research and API onboarding authorized from 2026-11-03 until stopped or country coverage is confidently exhausted.
 
-[Ledger](dealers.jsonl) holds reviewed evidence and mutation checkpoints, [index](index.tsv) lists all owned components, [frontier](frontier.jsonl) holds leads and follow-ups, and [searches](searches.jsonl) records coverage. The full [verification](verification.json) for [checkpoint `2026-12-16-at-04`](checkpoint.json) passed for **149 Austrian-ledger sources and Parties**, **179 locations**, and **89 shipping profiles**. Eight sources have empty ingestion, including the three added in this round. The previous [verification exceptions](verification-exceptions.json) are historical. Paid-data spend **$0**.
+[Ledger](dealers.jsonl) holds reviewed evidence and mutation checkpoints, [index](index.tsv) lists all owned components, [frontier](frontier.jsonl) holds leads and follow-ups, and [searches](searches.jsonl) records coverage. The full [verification](verification.json) for [checkpoint `2026-12-16-at-07`](checkpoint.json) passed for **155 Austrian-ledger sources**, **154 Parties**, **185 locations**, and **95 shipping profiles**. Fourteen sources have empty ingestion, including the new source. The previous [verification exceptions](verification-exceptions.json) are historical. Paid-data spend **$0**.
 
 Write only this directory. Read every ledger, including nested hosted ledgers, before claiming identities. Existing Austrian identities in Germany’s ledger stay owned there. Queue proposed enrichment here for that owner. Assign new dealers by verified business home country. Work through public research and the Aura Historia admin API without merchant contact, paid research tools, dealer accounts or crawling.
 
@@ -107,3 +107,34 @@ The owner revised the estimate from 205 to **200** after removing the remaining 
 The round added Grätzl Møbler, Möbelnest and Philatelie Karl Schmied. Four addresses and two premises points were verified. Möbelnest offers quoted delivery to Austria, Germany and Switzerland, with collection available after ordering. Philatelie Karl Schmied publishes worldwide tracked and insured postal coverage. Its first-party pages differ on when postage is included, so the profile leaves the rate unknown. Grätzl Møbler's outbound delivery and collection terms remain unknown.
 
 The [search log](searches.jsonl) records 10 exclusions, four deferrals and one lead routed to Hungary. Regional and trader-to-domain searches mostly encountered already known sellers, marketplace-only catalogues or inventory outside scope. The [frontier](frontier.jsonl) holds the Artheum operator change and Antik Grandits relocation for follow-up. Paid-data spend was $0.
+
+
+## 2026-12-16 independent furniture and film ephemera follow-up
+
+The estimated ceiling remains **200** eligible dealers (working range 190–225). The live country count rose from **180 to 183 (91.5%)**. The map counts **172 monitored (86%)**. The estimate note preserves the owner's marketplace correction and records the new yield.
+
+- Supersuite+ publishes worldwide insured delivery from Vienna. Its legally registered address is verified. The published dispatch origin is city-level.
+- MMØBEL has verified showroom and purchased collection at its Vienna address. Free delivery covers Vienna. Most pieces can ship worldwide, with checkout rates or quotes according to the item, basket and destination.
+- Wolfgang Siska has a verified Vienna shop and purchased collection at any order value. Its worldwide postal profile records published order rates and the EUR 12 postal minimum. Dated catalogue-series counts support predominant original period stock despite disclosed individual reprints.
+
+All three addresses have selected geocoding points at premises precision. Two are verified shops and collection sites. The searches recorded five deferred leads, three exclusions and two foreign referrals. Regional and specialist follow-ups mostly yielded already-known dealers, mixed assortments or catalogues without verifiable current period offers. The decision to close near saturation leaves dated follow-ups for dealers that may publish clearer stock evidence.
+
+
+## 2026-12-16 historical postcards and teaching charts
+
+The estimated ceiling remains **200** eligible dealers. The live country count rose from **183 to 185 sources (92.5% of the estimate)**, with **172 monitored (86%)**. These two additions represent one dealer.
+
+Kartenland e.U. operates separate native catalogues for historic postcards and original teaching charts. The live read-only item detail views confirmed fixed prices and available period stock in both. The postcards sampled date from 1899–1965. Ten of the thirteen teaching charts are explicitly dated before 1970. Both sources use the same verified registered address in Ziersdorf, Lower Austria. The geocoding candidates did not establish a unique premises match.
+
+The postcards ship by Austrian Post. The teaching-chart terms separately name Austrian Post or Hermes. Both profiles preserve unresolved destination coverage. Each shop's published rates or charging rules retain their own scope. Purchased collection and dispatch addresses remain unverified.
+
+The remaining review produced three deferrals, two exclusions and one referral to Germany. Boris Wilnitsky Fine Arts has current sale listings, but its imprint still names the deceased founder. The frontier records the published shipping and Vienna collection terms for use once the contracting seller is verified.
+
+
+## 2026-12-16 regional and architectural antiques follow-up
+
+The estimated ceiling remains **200** eligible dealers. The live country count rose from **185 to 186 sources (93% of the estimate)**, with **172 monitored (86%)**. Three of the reviewed businesses already had monitored sources in the baseline. Their identity and stock findings are recorded for the existing listings.
+
+Antique Parquet provides item-specific quotes for original historic flooring and publishes worldwide delivery, with insured delivery to US projects. The registered address in Vienna and the main warehouse in Kleinneusiedl have different roles. The warehouse record uses town and postal code because the dealer describes it relative to a neighbouring property. The registered-address geocode is ambiguous. Source inventory resolves to Austria, with no premises pin. Delivery fees, dispatch origin and purchased collection remain unverified.
+
+Five candidates were deferred and four excluded. The regional and specialist follow-up largely recaptured known dealers or uncovered marketplace-dependent, modern or unavailable stock. The active offer checks for Halbedel Numismatik showed that a category availability count can disagree with directly inspected item pages.
