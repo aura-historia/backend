@@ -53,7 +53,9 @@ use notification_service::ports::external_email_outbox::{
     ExternalEmailOutboxError, ExternalEmailOutboxFactory, ExternalEmailRequest,
 };
 use platform_postgres::{SqlxTransaction, SqlxUnitOfWork};
-use product_listing_core::listing_lifecycle::ListingLifecycle;
+use product_listing_core::{
+    listing_lifecycle::ListingLifecycle, product_listing_id::ProductListingId,
+};
 use product_listing_postgres::{
     SqlxListingSourceListingJobsFactory, SqlxProductListingEventAppenderFactory,
     SqlxProductListingRepositoryFactory,
@@ -466,6 +468,172 @@ async fn should_take_the_listing_down_and_name_it_in_the_email() {
     );
 }
 
+/// A notice about an active listing of a new source.
+async fn listing_notice(pool: &PgPool) -> (ProductListingId, ContentNoticeId) {
+    let source = seed_listing_source(pool, "Antik Shop", None, None).await;
+    let listing = seed_product_listing(
+        pool,
+        source,
+        ListingLifecycle::Active,
+        Some("Jugendstil-Vase"),
+    )
+    .await;
+    let notice = submit(
+        pool,
+        ContentNoticeTargetReference::ProductListing {
+            product_listing_id: listing,
+        },
+        Some("erika@example.test"),
+    )
+    .await;
+    (listing, notice)
+}
+
+/// The listing's lifecycle with its takedown record.
+async fn stored_listing(pool: &PgPool, listing: ProductListingId) -> Value {
+    sqlx::query_scalar(
+        "SELECT jsonb_build_object('lifecycle', lifecycle, 'reason', takedown_reason,
+             'notice', takedown_content_notice_id, 'by', taken_down_by, 'version', version)
+         FROM product_listings WHERE product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .fetch_one(pool)
+    .await
+    .unwrap()
+}
+
+async fn approve(
+    pool: &PgPool,
+    admin: UserId,
+    notice: ContentNoticeId,
+) -> DecideContentNoticeResult {
+    decide(pool, SqlxExternalEmailOutboxFactory::new())
+        .execute(
+            &context(Principal::User(admin)),
+            command(notice, ContentNoticeVerdict::Approve),
+        )
+        .await
+        .unwrap()
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_keep_an_earlier_takedown_and_record_that_the_listing_was_already_removed() {
+    let pool = get_postgres_client().await;
+    let admin = seed_admin(&pool).await;
+    let (listing, notice) = listing_notice(&pool).await;
+    let earlier_admin = UserId::new();
+    sqlx::query(
+        "UPDATE product_listings SET lifecycle = 'WITHDRAWN', takedown_reason = 'ADMIN',
+             taken_down_at = now(), taken_down_by = $2, version = version + 1
+         WHERE product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .bind(earlier_admin.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+    let before = stored_listing(&pool, listing).await;
+
+    let result = approve(&pool, admin, notice).await;
+
+    assert_effect(&result, ContentNoticeRemovalEffect::AlreadyRemoved);
+    assert_eq!(
+        json!("ALREADY_REMOVED"),
+        stored_decision(&pool, notice).await["effect"]
+    );
+    assert_eq!(
+        before,
+        stored_listing(&pool, listing).await,
+        "the earlier takedown stays as it was"
+    );
+    assert_eq!(
+        Some(ContentNoticeRemovalStatus {
+            in_force: false,
+            listing_job: None,
+        }),
+        details(&pool, notice).await.removal
+    );
+    assert_eq!(1, decision_emails(&pool, notice).await.len());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_record_the_approval_without_an_effect_when_the_listing_no_longer_exists() {
+    let pool = get_postgres_client().await;
+    let admin = seed_admin(&pool).await;
+    let (listing, notice) = listing_notice(&pool).await;
+    sqlx::query("DELETE FROM product_listings WHERE product_listing_id = $1")
+        .bind(listing.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap();
+
+    let result = approve(&pool, admin, notice).await;
+
+    assert_effect(&result, ContentNoticeRemovalEffect::TargetNotFound);
+    assert_eq!(
+        json!("TARGET_NOT_FOUND"),
+        stored_decision(&pool, notice).await["effect"]
+    );
+    assert_eq!(1, decision_emails(&pool, notice).await.len());
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_take_down_a_listing_its_provider_withdrew_and_show_the_takedown_in_force() {
+    let pool = get_postgres_client().await;
+    let admin = seed_admin(&pool).await;
+    let (listing, notice) = listing_notice(&pool).await;
+    sqlx::query(
+        "UPDATE product_listings SET lifecycle = 'WITHDRAWN', version = version + 1
+         WHERE product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    let result = approve(&pool, admin, notice).await;
+
+    assert_effect(&result, ContentNoticeRemovalEffect::Removed);
+    let stored = stored_listing(&pool, listing).await;
+    assert_eq!(
+        json!({
+            "lifecycle": "WITHDRAWN", "reason": "CONTENT_NOTICE", "notice": notice.into_uuid(),
+            "by": admin.into_uuid(),
+        }),
+        json!({
+            "lifecycle": stored["lifecycle"], "reason": stored["reason"],
+            "notice": stored["notice"], "by": stored["by"],
+        }),
+        "a withdrawn listing keeps its lifecycle and gains the takedown"
+    );
+    assert_eq!(
+        Some(ContentNoticeRemovalStatus {
+            in_force: true,
+            listing_job: None,
+        }),
+        details(&pool, notice).await.removal
+    );
+
+    sqlx::query(
+        "UPDATE product_listings SET takedown_reason = NULL, takedown_content_notice_id = NULL,
+             taken_down_at = NULL, taken_down_by = NULL
+         WHERE product_listing_id = $1",
+    )
+    .bind(listing.into_uuid())
+    .execute(&pool)
+    .await
+    .unwrap();
+
+    assert_eq!(
+        Some(false),
+        details(&pool, notice)
+            .await
+            .removal
+            .map(|removal| removal.in_force),
+        "a lifted takedown is no longer in force"
+    );
+}
+
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_let_only_one_of_two_concurrent_decisions_commit() {
     let pool = get_postgres_client().await;
@@ -475,13 +643,29 @@ async fn should_let_only_one_of_two_concurrent_decisions_commit() {
     let reject_handler = decide(&pool, SqlxExternalEmailOutboxFactory::new());
     let approve_context = context(Principal::User(admin));
     let reject_context = context(Principal::User(admin));
+    // Both decisions start while the notice's row is locked, so they overlap for certain.
+    let mut holder = pool.begin().await.unwrap();
+    sqlx::query("SELECT 1 FROM content_notices WHERE content_notice_id = $1 FOR UPDATE")
+        .bind(notice.into_uuid())
+        .execute(&mut *holder)
+        .await
+        .unwrap();
+    let release = async {
+        wait_for_lock_waiters(&pool, 2).await;
+        holder.rollback().await.unwrap();
+    };
 
-    let (approved, rejected) = tokio::join!(
-        approve.execute(
-            &approve_context,
-            command(notice, ContentNoticeVerdict::Approve)
-        ),
-        reject_handler.execute(&reject_context, command(notice, reject())),
+    let ((approved, rejected), ()) = tokio::join!(
+        async {
+            tokio::join!(
+                approve.execute(
+                    &approve_context,
+                    command(notice, ContentNoticeVerdict::Approve)
+                ),
+                reject_handler.execute(&reject_context, command(notice, reject())),
+            )
+        },
+        release,
     );
 
     let outcomes = [approved.is_ok(), rejected.is_ok()];
@@ -490,11 +674,29 @@ async fn should_let_only_one_of_two_concurrent_decisions_commit() {
         if let Err(error) = result {
             assert!(
                 matches!(error, DecideContentNoticeError::AlreadyDecided),
-                "{error:?}"
+                "the loser waits for the winner and sees a decided notice: {error:?}"
             );
         }
     }
     assert_eq!(1, decision_emails(&pool, notice).await.len());
+}
+
+/// Waits until `count` sessions of this database wait for a lock.
+async fn wait_for_lock_waiters(pool: &PgPool, count: i64) {
+    for _ in 0..200 {
+        let waiting: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM pg_stat_activity
+             WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        )
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        if waiting >= count {
+            return;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    panic!("{count} decisions never waited for the notice's lock");
 }
 
 async fn details(pool: &PgPool, notice: ContentNoticeId) -> AdminContentNoticeDetails {
