@@ -645,8 +645,10 @@ fn product_template_data(
 fn price_text(price: Option<ProductListingPrice>, language: EmailLanguage) -> Option<String> {
     price.map(|price| match price {
         ProductListingPrice::Monetary(price) => price.format(language.number_format()),
+        // The left-to-right mark keeps a right-to-left currency symbol from pulling the dash and
+        // the second amount into its run.
         ProductListingPrice::Range(range) => format!(
-            "{} – {}",
+            "{}\u{200e} – {}",
             range.min().format(language.number_format()),
             range.max().format(language.number_format())
         ),
@@ -768,29 +770,21 @@ fn availability_text(availability: ListingAvailability, language: Language) -> &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::rendered_hrefs;
+    use crate::test_support::{rendered_hrefs, source};
     use domain_primitives::event_id::EventId;
-    use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
+    use listing_source_core::{ListingSourceId, ListingSourceName};
     use localization::Language;
     use money::{Currency, MonetaryAmount, Price};
-    use notification_core::notification_id::NotificationId;
-    use notification_core::{
-        notification::{
-            NotificationContent, NotificationWatchlistChange, ProductListingNotificationSnapshot,
-        },
-        notification_delivery::{NotificationDeliveryChannel, NotificationDeliveryTargetKey},
-        notification_delivery_id::NotificationDeliveryId,
+    use notification_core::notification::{
+        NotificationContent, NotificationWatchlistChange, ProductListingNotificationSnapshot,
     };
-    use notification_service::{
-        ports::notification_delivery_repository::UserNotificationDeliverySource,
-        presentation::NotificationPresentationPreferences,
-    };
+    use notification_service::ports::notification_delivery_repository::UserNotificationDeliverySource;
     use product_listing_core::{
         content_policy::{ContentPolicyDecision, SensitiveContentCategory},
         listing_availability::ListingAvailability,
         product_listing_id::ProductListingId,
+        product_listing_price::PriceRange,
         product_listing_slug_id::ProductListingSlugId,
-        source_listing_id::SourceListingId,
     };
     use rstest::rstest;
     use std::{
@@ -798,7 +792,6 @@ mod tests {
         fs,
     };
     use url::Url;
-    use user_core::user_id::UserId;
 
     const STAGE_ORIGIN: &str = "https://stage.aura-historia.com";
 
@@ -1377,6 +1370,25 @@ mod tests {
         );
     }
 
+    /// The symbols of AED and SAR are right-to-left runs after the amount. Without a mark, the
+    /// `–` between a range's ends and the digits after it resolve as right-to-left, and the
+    /// bidirectional algorithm reorders the second end ahead of the first symbol.
+    #[test]
+    fn should_keep_the_ends_of_a_right_to_left_currency_range_in_reading_order()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let range = ProductListingPrice::Range(PriceRange::from_amounts(
+            Currency::Aed,
+            100_000_u64,
+            150_000_u64,
+        )?);
+
+        assert_eq!(
+            Some("1,000.00 د.إ\u{200e} – 1,500.00 د.إ".to_owned()),
+            price_text(Some(range), EmailLanguage::En)
+        );
+        Ok(())
+    }
+
     #[rstest]
     #[case(EmailLanguage::De, "Preis auf Anfrage")]
     #[case(EmailLanguage::En, "Price on request")]
@@ -1429,7 +1441,10 @@ mod tests {
         let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
 
         assert_eq!(Some("1.200,00 €"), data["old_price"].as_str());
-        assert_eq!(Some("1.000,00 € – 1.500,00 €"), data["new_price"].as_str());
+        assert_eq!(
+            Some("1.000,00 €\u{200e} – 1.500,00 €"),
+            data["new_price"].as_str()
+        );
         Ok(())
     }
 
@@ -1793,54 +1808,5 @@ mod tests {
             template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN)
         );
         Ok(())
-    }
-
-    fn source(
-        show_unassessed_or_sensitive_content: bool,
-        content_policy: Option<ContentPolicyDecision>,
-    ) -> Result<UserNotificationDeliverySource, Box<dyn std::error::Error>> {
-        Ok(UserNotificationDeliverySource {
-            saved_search_digest: None,
-            notification_delivery_id: NotificationDeliveryId::new(),
-            source_id: notification_service::ports::notification_delivery_repository::NotificationDeliverySourceId::Notification(NotificationId::new()),
-            user_id: UserId::new(),
-            channel: NotificationDeliveryChannel::Email,
-            target_key: NotificationDeliveryTargetKey::primary(),
-            content: NotificationContent::Watchlist {
-                origin_event_id: EventId::new(),
-                product_listing_id: ProductListingId::new(),
-                snapshot: ProductListingNotificationSnapshot {
-                    listing_source_id: ListingSourceId::new(),
-                    source_listing_id: SourceListingId::try_from("source-product")
-                        .unwrap_or_else(|error| panic!("valid source listing ID: {error}")),
-                    listing_source_slug_id: ListingSourceSlugId::raw("test-source")
-                        .unwrap_or_else(|error| panic!("valid test listing source slug: {error}")),
-                    product_listing_title_slug_id: ProductListingSlugId::raw("antique-vase-a1b2c3")
-                        .unwrap_or_else(|error| {
-                            panic!("valid product listing title slug: {error}")
-                        }),
-                    listing_source_name: ListingSourceName::try_from("Test Listing Source")
-                        .unwrap_or_else(|error| {
-                            panic!("invalid test listing source name: {error}")
-                        }),
-                    title: None,
-                    image: Some(Url::parse("https://shop.example/image.jpg")?),
-                    content_policy,
-                    price: None,
-                    availability: None,
-                    url: Url::parse("https://shop.example/product")?,
-                    view_link: listing_source_core::ViewLink::non_affiliate(Url::parse("https://aura-historia.example/product")?),
-                },
-                change: NotificationWatchlistChange::AvailabilityChange {
-                    old_availability: Some(ListingAvailability::Available),
-                    new_availability: Some(ListingAvailability::InStock),
-                },
-            },
-            presentation_preferences: NotificationPresentationPreferences {
-                language: Language::En,
-                show_unassessed_or_sensitive_content,
-            },
-            partner_listing_source_ids: HashSet::new(),
-        })
     }
 }

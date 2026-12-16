@@ -431,6 +431,28 @@ version that predates a stored category (`NUDITY` was added by
 If a rollback is unavoidable, first delete those rows. Their listings then count as
 unassessed, so their images stay hidden until assessment runs again.
 
+### Listing facts in saved-search notification payloads
+
+A saved-search notification stores the `price` and `availability` its listing had when it matched in
+its payload snapshot, and so in the snapshot of its digest member. Payload decoding rejects
+unknown fields: a version that predates these fields cannot read such a notification, so
+`GET /v1/me/notifications` and the MCP `listNotifications` fail for the page that holds one, and
+digest delivery of the member fails closed into custody. Do not roll back to a version that predates
+them while such rows exist; the release restarts `mcp` after the worker, so the old `mcp` can fail the
+same way for the moments before it restarts. If a rollback is unavoidable, first remove the fields:
+
+```sql
+UPDATE notifications
+SET payload = payload #- '{snapshot,price}' #- '{snapshot,availability}'
+WHERE kind = 'SEARCH_FILTER_MATCH' AND payload->'snapshot' ?| ARRAY['price', 'availability'];
+
+UPDATE saved_search_digest_members
+SET snapshot = snapshot #- '{payload,snapshot,price}' #- '{payload,snapshot,availability}'
+WHERE snapshot->'payload'->'snapshot' ?| ARRAY['price', 'availability'];
+```
+
+The digest cards of those notifications then show no price or availability.
+
 ### Newsletter confirmation outbox
 
 [#2964](https://github.com/aura-historia/backend/issues/2964) sends the newsletter

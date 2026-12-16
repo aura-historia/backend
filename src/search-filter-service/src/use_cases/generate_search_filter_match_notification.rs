@@ -993,6 +993,47 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn should_leave_the_price_empty_when_the_listing_only_has_an_estimate()
+    -> Result<(), Box<dyn Error>> {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (command, match_source, mut product) = sources()?;
+        product.pricing = ProductListingPricing {
+            price: None,
+            price_estimate_min: Some(money::Price::new(
+                money::MonetaryAmount::from(100_000_u64),
+                money::Currency::Eur,
+            )),
+            price_estimate_max: Some(money::Price::new(
+                money::MonetaryAmount::from(150_000_u64),
+                money::Currency::Eur,
+            )),
+        };
+        let handler = GenerateSearchFilterMatchNotificationHandler::new(
+            TestUnitOfWork(Arc::clone(&state)),
+            MatchSources::Found(Some(match_source)),
+            ProductListingSources(Some(product)),
+            Tiers,
+            content_assessments(
+                &state,
+                ContentAssessmentOutcome::Found(Some(ContentPolicyDecision::Allowed)),
+            ),
+            Notifications(Arc::clone(&state)),
+            TestDigests::default(),
+        );
+
+        handler.execute(command).await?;
+
+        let state = state
+            .lock()
+            .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
+        assert_eq!(
+            vec![(None, Some(ListingAvailability::Available))],
+            state.notification_listing_facts
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn should_snapshot_requires_consent_content_policy() -> Result<(), Box<dyn Error>> {
         let state = Arc::new(Mutex::new(State::default()));
         let (command, match_source, product) = sources()?;

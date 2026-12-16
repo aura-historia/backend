@@ -444,6 +444,7 @@ mod tests {
             );
 
             let price_only = render(Some("4.800,00 €"), None)?;
+            assert!(both.contains(FACTS_ROW), "{path} lacks the facts row");
             assert!(price_only.contains(PRICE), "{path} lacks the price");
             assert!(
                 !price_only.contains(SEPARATOR),
