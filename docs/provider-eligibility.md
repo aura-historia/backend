@@ -1,8 +1,7 @@
 # Provider eligibility
 
 Which businesses Aura Historia lists, who may apply to the partner program and what the crawler
-may crawl. This document owns the criteria; the discovery skill, the crawler's qualifier, the
-webapp's partner pages and other guides link here instead of restating them. Procedure (how an
+may crawl. This document owns the criteria; the discovery skill, the webapp's partner pages and other guides link here instead of restating them. Procedure (how an
 agent gathers evidence, records a decision or onboards) stays with the code that performs it.
 
 ## Layers
@@ -14,7 +13,7 @@ applies the [old-stock test](#old-stock-test) not at all. The layers differ on p
 | --- | --- | --- |
 | [Partner admission](#partner-admission) | May this business apply to the partner program? | A member of the team reads every application |
 | [Discovery onboarding](#discovery-onboarding) | Do we add this dealer on our own initiative? | The discovery agent, on first-party evidence |
-| [Crawl eligibility](#crawl-eligibility) | May the crawler crawl this ListingSource? | The crawler's qualifier agent and scope sync, failing closed |
+| [Crawl eligibility](#crawl-eligibility) | May the crawler crawl this ListingSource? | The admin API's crawl scope, which the crawler follows |
 
 Partners apply themselves and a person reviews them, so auction houses and platforms may join.
 Discovery chooses whom to add unasked, so it onboards only independent dealers selling their own
@@ -100,30 +99,22 @@ Exclusions record the codes `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE` (the old-stock t
 
 ## Crawl eligibility
 
-The crawler crawls only sources in the scope. In `agent` mode a qualifier agent decides each
-ListingSource once, before its first crawl, deciding in this order and stopping at the first
-failing step: robots.txt allows the crawler (by its rules and a `Crawl-delay` of at most 60
-seconds; `ROBOTS_DISALLOWED`), the shop is still there (`SHOP_CLOSED`), it offers items for sale
-(`NOT_AN_ESHOP`), it sells art and antiques as a significant part of its stock and not only
-contemporary art (`NOT_AN_ANTIQUE_SHOP`, with contemporary art named in the note). A source it
-cannot decide is `NEEDS_HUMAN` and stays uncrawled. The rest is mechanics owned by the
-[crawler guide](crawler/README.md#listingsource-qualification).
+The admin API sends the crawler only the ListingSources enabled for crawling, and those are the
+ones in the scope. The crawler does not judge what a shop sells: it crawls every source the scope
+sends it and labels one only when it cannot crawl it. The mechanics are owned by the
+[crawler guide](crawler/README.md#listingsource-scope).
 
 - Independent dealers, galleries, auction houses and platforms of many sellers all pass the
   scope; who sells and how an item is bought (cart, enquiry or bid) do not matter.
-- The qualifier judges from what the pages show and never dates stock item by item, so the
-  [old-stock test](#old-stock-test) is not part of it.
-- The crawler reads only the crawl root's host. A source whose item pages lie on another host,
-  and an auction house showing only past results between sales, are `NEEDS_HUMAN`. A source with
-  no usable presentation URL, or whose host another crawl-enabled source presents (typically a
-  marketplace), gets no crawl root and is not crawled.
+- The [old-stock test](#old-stock-test) is not part of it: stock is never dated item by item.
+- The crawler reads only the crawl root's host. A source with no usable presentation URL, or
+  whose host another crawl-enabled source presents (typically a marketplace), gets no crawl root
+  and is not crawled.
 - Bot protection, JavaScript-only pages, a login and the failed extraction approaches do not
   make a source ineligible. They park a source that is in scope until they clear.
 
 ## Changing a criterion
 
 Change it here first. Then update, in the same release, the discovery skill and index, the
-crawler's qualifier and author prompts and tool descriptions, the crawler guide and the webapp's
-partner copy (`partnerProgram.howEasy.standards`, `partnerProgram.faq.items.admission`). A
-change to a criterion does not re-decide a qualification that already stands; the crawler
-decides again only when a qualification is cleared.
+choice of the ListingSources enabled for crawling and the webapp's partner copy
+(`partnerProgram.howEasy.standards`, `partnerProgram.faq.items.admission`).

@@ -164,10 +164,8 @@ review agents working the reviews as in production:
    comments quote (selectors and fallbacks) as live schemas, approved through the console as a
    human or written to `listing_source_product_schemas`, and set the timers, counters and
    outcomes its numbers describe. Lower a limit through a dev-only override (never committed)
-   when the real one would take hours to reach. In `agent` mode a registered shop is not
-   crawled until it is qualified: start `dev` once to migrate and register, stop it, then set
-   `qualification` `QUALIFIED` (with `qualification_note`, `qualified_at` and `qualified_by`
-   `HUMAN`), a `MATCHED` URL pattern and a later `next_crawl_at`, and insert the sample product
+   when the real one would take hours to reach. To skip discovery, start `dev` once to migrate
+   and register, stop it, then set a `MATCHED` URL pattern and a later `next_crawl_at`, and insert the sample product
    URLs into `listing_source_urls` (`url_class` `product`, `raw_source_record_key` the URL), so
    the next start captures them under the installed schemas; the live schema audit samples only
    captured pages, so it audits a source once its URLs were scraped; a human request
@@ -182,7 +180,7 @@ review agents working the reviews as in production:
    the session's `claude` CLI; `claude auth status --json` must report a subscription login
    (`claude.ai` or `oauth_token`). Never print credentials. Bound the budget with
    `CRAWLER_REVIEW_AGENT_RUNNER_MAX_PROCESSES=2` and register only the shops the run needs. The
-   agents then qualify new sources and author and review URL patterns and schemas, and the
+   agents then author and review URL patterns and schemas, and the
    [live schema audit](../../../docs/crawler/extraction-and-review.md#live-schema-audit) runs,
    as in production. If the runner cannot log in from the session, restart with
    `CRAWLER_DEV_START_REVIEW_AGENT_RUNNER=false`, act as the agents through `review-mcp`
@@ -236,12 +234,7 @@ instead.
    pointing at the token file above; stderr to a file of its own. Drive each over stdio with a
    small scripted client in the scratchpad (newline-delimited JSON-RPC: `initialize`,
    `notifications/initialized`, `tools/list`, `tools/call`), never with the `claude` CLI, so the run
-   spends no LLM budget and no login. In `agent` mode a new ListingSource is not crawled until it is
-   qualified (`docs/crawler/README.md#listingsource-qualification`): drive
-   `target/debug/review-mcp --role qualifier --listing-source <id>` the same way, expect its two
-   tools, `read_source_page` (the page with `links`, the shop pages it links) and `qualify_source`,
-   and `SOURCE_OUTSIDE_SCOPE` for any other source; a qualified source is crawl-enabled at the next
-   scope refresh. Expect 17 author and 9 reviewer tools, JSON-RPC error
+   spends no LLM budget and no login. Expect 17 author and 9 reviewer tools, JSON-RPC error
    `-32602` for the other role's tool, `isError` results whose text is a JSON object with `kind`
    (`URL_OUTSIDE_REVIEW_SOURCE` for a URL off the review's ListingSource, before any request;
    `FORBIDDEN` with `reason`; `CONFLICT` with `failed_checks` when the approval guard refuses, for a
@@ -269,14 +262,11 @@ instead.
    expect `Started the review agent runner as a child of dev`, a pass every 30 seconds in the same
    log, and no runner process left after `dev` stops. Write a fake `claude` in the scratchpad, a shell script that answers
    `auth status --json` with `{"loggedIn": true, "authMethod": "claude.ai"}` and every other call
-   with a canned stream per role (`--mcp-config` names `--role author`, `reviewer` or
-   `qualifier`; the prompt on stdin names the review id, or for the qualifier the ListingSource id
-   after `Your ListingSource:`): JSON lines, as `--output-format stream-json --verbose` prints
+   with a canned stream per role (`--mcp-config` names `--role author` or `reviewer`; the prompt
+   on stdin names the review id): JSON lines, as `--output-format stream-json --verbose` prints
    them, ending with one `{"type":"result",...}` line whose `structured_output` follows the role's
    report schema (`src/crawler/src/review_agent_runner/schemas/`); it records each call's argv,
-   stdin and environment. A qualifier the fake answers can drive the real `review-mcp` from the
-   `--mcp-config` it is given, so the run checks the qualification end to end. Each run works the
-   qualification queue before the reviews and records it in `qualification-processes.jsonl`.
+   stdin and environment.
    Pass it by path, never through `PATH`: build with
    `cargo build --locked -p crawler --bin review-mcp --bin review-agent-runner` and run
    `CRAWLER_REVIEW_AGENT_RUNNER_CLAUDE_BIN=<fake> CRAWLER_REVIEW_AGENT_RUNNER_STATE_DIR=<scratchpad dir> target/debug/review-agent-runner --once`
