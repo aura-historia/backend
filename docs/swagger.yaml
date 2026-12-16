@@ -16732,7 +16732,7 @@ paths:
                 $ref: "#/components/schemas/ApiError"
               examples:
                 invalid_body:
-                  summary: Malformed JSON, an unknown field, an unknown outcome or an oversized body
+                  summary: Malformed JSON, an unknown field, an unknown outcome, a missing, negative, fractional or too large `expectedVersion`, or an oversized body
                   value:
                     status: 400
                     title: Bad Request
@@ -16768,7 +16768,7 @@ paths:
                       type: BODY
                     detail: rejectionReason must be omitted when approving.
                 invalid_version:
-                  summary: Version 0 or a version beyond the stored range (a negative number is a `BAD_BODY_VALUE`)
+                  summary: Version 0, or a version from 2^63 to 2^64−1, which no stored notice can have
                   value:
                     status: 400
                     title: Bad Request
@@ -16828,7 +16828,7 @@ paths:
                 error: CONTENT_NOTICE_NOT_FOUND
                 detail: Content notice was not found.
         "409":
-          description: Conflict - the notice is already decided, or it or its target changed since `expectedVersion` was read.
+          description: Conflict - the notice is already decided, the notice changed since `expectedVersion` was read, or its target changed while the decision ran.
           headers:
             Cache-Control:
               description: Error responses are never stored.
@@ -30622,6 +30622,7 @@ components:
           enum: [APPROVED, REJECTED]
         rejectionReason:
           type: string
+          nullable: true
           minLength: 1
           maxLength: 5000
           description: >-

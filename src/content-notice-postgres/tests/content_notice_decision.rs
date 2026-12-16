@@ -414,47 +414,17 @@ async fn should_record_the_approval_without_an_effect_when_the_source_no_longer_
 async fn should_take_the_listing_down_and_name_it_in_the_email() {
     let pool = get_postgres_client().await;
     let admin = seed_admin(&pool).await;
-    let source = seed_listing_source(&pool, "Antik Shop", None, None).await;
-    let listing = seed_product_listing(
-        &pool,
-        source,
-        ListingLifecycle::Active,
-        Some("Jugendstil-Vase"),
-    )
-    .await;
-    let notice = submit(
-        &pool,
-        ContentNoticeTargetReference::ProductListing {
-            product_listing_id: listing,
-        },
-        Some("erika@example.test"),
-    )
-    .await;
+    let (listing, notice) = listing_notice(&pool).await;
 
-    let result = decide(&pool, SqlxExternalEmailOutboxFactory::new())
-        .execute(
-            &context(Principal::User(admin)),
-            command(notice, ContentNoticeVerdict::Approve),
-        )
-        .await
-        .unwrap();
+    let result = approve(&pool, admin, notice).await;
 
     assert_effect(&result, ContentNoticeRemovalEffect::Removed);
-    let takedown: Value = sqlx::query_scalar(
-        "SELECT jsonb_build_object('lifecycle', lifecycle, 'reason', takedown_reason,
-             'notice', takedown_content_notice_id, 'by', taken_down_by)
-         FROM product_listings WHERE product_listing_id = $1",
-    )
-    .bind(listing.into_uuid())
-    .fetch_one(&pool)
-    .await
-    .unwrap();
     assert_eq!(
         json!({
             "lifecycle": "WITHDRAWN", "reason": "CONTENT_NOTICE", "notice": notice.into_uuid(),
             "by": admin.into_uuid(),
         }),
-        takedown
+        takedown(&stored_listing(&pool, listing).await)
     );
     let emails = decision_emails(&pool, notice).await;
     assert_eq!(1, emails.len());
@@ -500,6 +470,14 @@ async fn stored_listing(pool: &PgPool, listing: ProductListingId) -> Value {
     .fetch_one(pool)
     .await
     .unwrap()
+}
+
+/// The lifecycle and takedown fields of a `stored_listing` row, without its version.
+fn takedown(stored: &Value) -> Value {
+    json!({
+        "lifecycle": stored["lifecycle"], "reason": stored["reason"],
+        "notice": stored["notice"], "by": stored["by"],
+    })
 }
 
 async fn approve(
@@ -594,16 +572,12 @@ async fn should_take_down_a_listing_its_provider_withdrew_and_show_the_takedown_
     let result = approve(&pool, admin, notice).await;
 
     assert_effect(&result, ContentNoticeRemovalEffect::Removed);
-    let stored = stored_listing(&pool, listing).await;
     assert_eq!(
         json!({
             "lifecycle": "WITHDRAWN", "reason": "CONTENT_NOTICE", "notice": notice.into_uuid(),
             "by": admin.into_uuid(),
         }),
-        json!({
-            "lifecycle": stored["lifecycle"], "reason": stored["reason"],
-            "notice": stored["notice"], "by": stored["by"],
-        }),
+        takedown(&stored_listing(&pool, listing).await),
         "a withdrawn listing keeps its lifecycle and gains the takedown"
     );
     assert_eq!(
@@ -683,7 +657,7 @@ async fn should_let_only_one_of_two_concurrent_decisions_commit() {
 
 /// Waits until `count` sessions of this database wait for a lock.
 async fn wait_for_lock_waiters(pool: &PgPool, count: i64) {
-    for _ in 0..200 {
+    for _ in 0..400 {
         let waiting: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM pg_stat_activity
              WHERE datname = current_database() AND wait_event_type = 'Lock'",
