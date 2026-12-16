@@ -113,6 +113,11 @@ impl ContentNoticeAdminSearchReader for Reader<'_> {
 }
 
 fn push_filters(builder: &mut QueryBuilder<Postgres>, search: &ContentNoticeSearch) {
+    if let Some(state) = search.state {
+        builder
+            .push(" AND business_state = ")
+            .push_bind(state.as_str());
+    }
     if let Some(target_type) = search.target_type {
         builder
             .push(" AND target_type = ")

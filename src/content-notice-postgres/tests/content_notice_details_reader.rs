@@ -32,13 +32,14 @@ use content_notice_service::{
             SubmitContentNoticeResult, SubmitContentNoticeUseCase,
         },
         queries::get_admin_content_notice::{
-            AdminContentNoticeDetails, ContentNoticeReceiptDelivery, ContentNoticeReceiptStatus,
+            AdminContentNoticeDetails, ContentNoticeEmailDelivery, ContentNoticeEmailStatus,
             CurrentListingSource, CurrentProductListing,
         },
     },
 };
 use listing_source_core::{
-    ListingIngestionMethod, ListingSourceId, ListingSourceName, ListingSourceSlugId,
+    ListingIngestionMethod, ListingSourceId, ListingSourceLifecycle, ListingSourceName,
+    ListingSourceSlugId,
 };
 use localization::Language;
 use notification_postgres::SqlxExternalEmailOutboxFactory;
@@ -202,6 +203,7 @@ async fn should_read_listing_source_notice_with_snapshot_and_current_source() {
     assert_eq!(
         Some(CurrentListingSource {
             name: ListingSourceName::try_from("Partner Antik").unwrap(),
+            lifecycle: ListingSourceLifecycle::Active,
             slug_id: slug_of(source),
             ingestion_methods: vec![
                 ListingIngestionMethod::Shopify,
@@ -351,6 +353,7 @@ async fn should_show_later_partner_name_and_ingestion_changes_only_in_current_ta
     assert_eq!(
         Some(CurrentListingSource {
             name: ListingSourceName::try_from("Renamed Antik").unwrap(),
+            lifecycle: ListingSourceLifecycle::Active,
             slug_id: slug_of(source),
             ingestion_methods: vec![ListingIngestionMethod::Shopify],
             partner: true,
@@ -419,24 +422,24 @@ async fn should_show_the_receipt_delivery_as_pending_delivered_or_failed() {
     };
 
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Pending,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Pending,
             attempts: 0,
             delivered_at: None,
         }),
         receipt(pending).await
     );
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Delivered,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Delivered,
             attempts: 1,
             delivered_at: Some(time::macros::datetime!(2026-11-14 12:00:05 UTC)),
         }),
         receipt(delivered).await
     );
     assert_eq!(
-        Some(ContentNoticeReceiptDelivery {
-            status: ContentNoticeReceiptStatus::Failed,
+        Some(ContentNoticeEmailDelivery {
+            status: ContentNoticeEmailStatus::Failed,
             attempts: 5,
             delivered_at: None,
         }),

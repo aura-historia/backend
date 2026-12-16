@@ -203,12 +203,13 @@ impl ProductListingWatchlistNotificationSourceReader
         .map_err(WatchlistNotificationSourceQueryError)?;
         let mut title = HashMap::new();
         if let (Some(language), Some(text)) = (row.title_language.as_deref(), row.title_text) {
-            title.insert(parse_language(language)?, Title::from(text));
+            insert_presented_title(&mut title, parse_language(language)?, text);
         }
         for translation in translations {
-            title.insert(
+            insert_presented_title(
+                &mut title,
                 parse_language(&translation.language)?,
-                Title::from(translation.title),
+                translation.title,
             );
         }
         let image = images(row.product_images)
@@ -339,6 +340,15 @@ fn parse_language(
     })
 }
 
+/// Add a stored title as it is presented. A title with no text left, such as one made only of
+/// pictographs, is absent so that it cannot outrank a translation.
+fn insert_presented_title(titles: &mut HashMap<Language, Title>, language: Language, text: String) {
+    let title = Title::from(text);
+    if !title.as_ref().is_empty() {
+        titles.insert(language, title);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -346,6 +356,16 @@ mod tests {
     use product_listing_core::{
         listing_availability::ListingAvailability, product_listing_price::ProductListingPrice,
     };
+
+    #[test]
+    fn should_not_present_stored_titles_without_text() {
+        let mut titles = HashMap::new();
+
+        insert_presented_title(&mut titles, Language::De, "🌿✨".to_owned());
+        insert_presented_title(&mut titles, Language::En, "𝐕𝐚𝐬𝐞 🌿".to_owned());
+
+        assert_eq!(HashMap::from([(Language::En, Title::from("Vase"))]), titles);
+    }
 
     #[test]
     fn should_read_price_and_availability_from_composite_changed_payload()

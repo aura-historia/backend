@@ -154,7 +154,7 @@ impl SqlxProductListingWatchlistDetailsReader<'_> {
 }
 
 /// Orders the details as the page lists them. The batch reads its own snapshot, so a
-/// listing deleted or unwatched since the page was selected is left out. `watching` means
+/// listing deleted, taken down or unwatched since the page was selected is left out. `watching` means
 /// the watchlist row exists in any state. Details without user state stay, so the
 /// service rejects them as invalid instead of hiding them.
 fn watched_in_page_order(
@@ -185,11 +185,18 @@ fn watchlist_read_error(
     }
 }
 
-/// Served by the `(user_id, created DESC, product_listing_id ASC)` watchlist index.
+/// Served by the `(user_id, created DESC, product_listing_id ASC)` watchlist index. Entries of
+/// taken-down listings are hidden, so they neither fill a page nor end it early.
 const SELECT_WATCHLIST_PAGE: &str = r#"
     SELECT watchlist.product_listing_id, watchlist.created
     FROM product_listing_watchlist watchlist
     WHERE watchlist.user_id = $1
+        AND NOT EXISTS (
+            SELECT 1
+            FROM product_listings taken_down
+            WHERE taken_down.product_listing_id = watchlist.product_listing_id
+                AND taken_down.taken_down_at IS NOT NULL
+        )
         AND (
             $3::timestamptz IS NULL
             OR watchlist.created < $3

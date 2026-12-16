@@ -43,6 +43,8 @@ struct AdminOverviewRow {
     partnership_applications_withdrawn: i64,
     content_notices_total: i64,
     content_notices_submitted: i64,
+    content_notices_approved: i64,
+    content_notices_rejected: i64,
     parties_total: i64,
     partnerships_total: i64,
 }
@@ -103,7 +105,9 @@ partnership_application_counts AS (
 content_notice_counts AS (
     SELECT
         COUNT(*)::bigint AS content_notices_total,
-        COUNT(*) FILTER (WHERE business_state = 'SUBMITTED')::bigint AS content_notices_submitted
+        COUNT(*) FILTER (WHERE business_state = 'SUBMITTED')::bigint AS content_notices_submitted,
+        COUNT(*) FILTER (WHERE business_state = 'APPROVED')::bigint AS content_notices_approved,
+        COUNT(*) FILTER (WHERE business_state = 'REJECTED')::bigint AS content_notices_rejected
     FROM content_notices
 ),
 party_counts AS (
@@ -209,6 +213,8 @@ impl AdminOverviewRow {
                 total: count("content_notices_total", self.content_notices_total)?,
                 by_state: AdminOverviewContentNoticeStateCounts {
                     submitted: count("content_notices_submitted", self.content_notices_submitted)?,
+                    approved: count("content_notices_approved", self.content_notices_approved)?,
+                    rejected: count("content_notices_rejected", self.content_notices_rejected)?,
                 },
             },
             parties_total: count("parties_total", self.parties_total)?,
@@ -243,6 +249,8 @@ mod tests {
             partnership_applications_withdrawn: 0,
             content_notices_total: 0,
             content_notices_submitted: 0,
+            content_notices_approved: 0,
+            content_notices_rejected: 0,
             parties_total: 0,
             partnerships_total: 0,
         }
@@ -288,8 +296,10 @@ mod tests {
     #[test]
     fn should_map_content_notice_counts() {
         let result = AdminOverviewRow {
-            content_notices_total: 3,
-            content_notices_submitted: 2,
+            content_notices_total: 6,
+            content_notices_submitted: 3,
+            content_notices_approved: 2,
+            content_notices_rejected: 1,
             ..zero_row()
         }
         .into_overview(
@@ -303,8 +313,12 @@ mod tests {
         };
         assert_eq!(
             AdminOverviewContentNotices {
-                total: 3,
-                by_state: AdminOverviewContentNoticeStateCounts { submitted: 2 },
+                total: 6,
+                by_state: AdminOverviewContentNoticeStateCounts {
+                    submitted: 3,
+                    approved: 2,
+                    rejected: 1,
+                },
             },
             overview.content_notices
         );

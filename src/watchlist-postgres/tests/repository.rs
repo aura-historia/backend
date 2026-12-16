@@ -362,6 +362,52 @@ async fn should_keep_active_watch_count_and_intervals_when_product_listing_is_wi
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_not_count_an_active_entry_of_a_taken_down_listing_until_lifted() {
+    let pool = get_postgres_client().await;
+    let unit = SqlxUnitOfWork::new(pool.clone());
+    let user_id = seed_user(&pool, "watchlist-postgres-taken-down-count@example.com").await;
+    let product_listing_id =
+        seed_product(&pool, "watchlist-postgres-taken-down-count-product").await;
+    let mut tx = begin(&unit).await;
+    SqlxWatchlistRepositoryFactory
+        .in_transaction(&mut tx)
+        .insert(&WatchlistProductListing::rehydrate(
+            user_id,
+            product_listing_id,
+            true,
+            WatchlistState::Active,
+        ))
+        .await
+        .unwrap_or_else(|error| panic!("insert active entry failed: {error:?}"));
+    commit(tx).await;
+    let active_count = || async {
+        let mut tx = begin(&unit).await;
+        let count = SqlxWatchlistQuotaReaderFactory
+            .in_transaction(&mut tx)
+            .count_active_for_user(user_id)
+            .await
+            .unwrap_or_else(|error| panic!("count active entries failed: {error:?}"));
+        commit(tx).await;
+        count
+    };
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1")
+        .bind(product_listing_id.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to take down product listing: {error:?}"));
+
+    assert_eq!(0, active_count().await);
+
+    sqlx::query("UPDATE product_listings SET lifecycle = 'ACTIVE', takedown_reason = NULL, taken_down_at = NULL, taken_down_by = NULL WHERE product_listing_id = $1")
+        .bind(product_listing_id.into_uuid())
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to lift takedown: {error:?}"));
+
+    assert_eq!(1, active_count().await);
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_reject_stale_delete_and_keep_newer_watchlist_entry() {
     let pool = get_postgres_client().await;
     let unit = SqlxUnitOfWork::new(pool.clone());

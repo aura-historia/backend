@@ -21,8 +21,9 @@ pub enum SourceLabel {
     /// request, an estimate or an availability status, is an e-shop: enquiry-only stock, an
     /// auction's lots and a marketplace's items alike.
     NotAnEshop,
-    /// The site offers items for sale, but not art or antiques; antique and vintage collectibles count as
-    /// antiques, ordinary second-hand goods, new collectibles and reproductions do not.
+    /// The site offers items for sale, but not art or antiques, or only contemporary art. Antique and
+    /// vintage collectibles count as antiques, ordinary second-hand goods, new collectibles and
+    /// reproductions do not.
     NotAnAntiqueShop,
     /// The shop's product URLs cannot be told apart by a URL pattern.
     UrlPatternApproachNotApplicable,

@@ -82,11 +82,13 @@ pub(crate) enum EmailTemplateType {
     PartnershipApplicationApproval,
     PartnershipApplicationRejection,
     ContentNoticeReceipt,
+    ContentNoticeApproved,
+    ContentNoticeRejected,
     NewsletterConfirmation,
 }
 
 impl EmailTemplateType {
-    pub(crate) const ALL: [Self; 8] = [
+    pub(crate) const ALL: [Self; 10] = [
         Self::WatchlistUpdatePrice,
         Self::WatchlistUpdateAvailability,
         Self::SearchFilterMatch,
@@ -94,6 +96,8 @@ impl EmailTemplateType {
         Self::PartnershipApplicationApproval,
         Self::PartnershipApplicationRejection,
         Self::ContentNoticeReceipt,
+        Self::ContentNoticeApproved,
+        Self::ContentNoticeRejected,
         Self::NewsletterConfirmation,
     ];
 }
@@ -136,6 +140,8 @@ pub(crate) const fn template_directory(template_type: EmailTemplateType) -> &'st
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application/approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application/rejection",
         EmailTemplateType::ContentNoticeReceipt => "content-notice/receipt",
+        EmailTemplateType::ContentNoticeApproved => "content-notice/approved",
+        EmailTemplateType::ContentNoticeRejected => "content-notice/rejected",
         EmailTemplateType::NewsletterConfirmation => "newsletter/confirmation",
     }
 }
@@ -158,6 +164,8 @@ pub(crate) const fn ses_template_tag_value(template_type: EmailTemplateType) -> 
         EmailTemplateType::PartnershipApplicationApproval => "PARTNERSHIP_APPLICATION_APPROVAL",
         EmailTemplateType::PartnershipApplicationRejection => "PARTNERSHIP_APPLICATION_REJECTION",
         EmailTemplateType::ContentNoticeReceipt => "CONTENT_NOTICE_RECEIPT",
+        EmailTemplateType::ContentNoticeApproved => "CONTENT_NOTICE_APPROVED",
+        EmailTemplateType::ContentNoticeRejected => "CONTENT_NOTICE_REJECTED",
         EmailTemplateType::NewsletterConfirmation => "NEWSLETTER_CONFIRMATION",
     }
 }
@@ -177,7 +185,9 @@ pub(crate) const fn sender_name(template_type: EmailTemplateType) -> &'static st
         | EmailTemplateType::PartnershipApplicationRejection => {
             "Partnership Application | Aura Historia"
         }
-        EmailTemplateType::ContentNoticeReceipt => "Content Notice | Aura Historia",
+        EmailTemplateType::ContentNoticeReceipt
+        | EmailTemplateType::ContentNoticeApproved
+        | EmailTemplateType::ContentNoticeRejected => "Content Notice | Aura Historia",
         EmailTemplateType::NewsletterConfirmation => "Newsletter | Aura Historia",
     }
 }
@@ -201,6 +211,9 @@ pub(crate) const fn subject(
                 "Update zu deinem Partnerschaftsantrag"
             }
             EmailTemplateType::ContentNoticeReceipt => "Ihre Meldung ist eingegangen",
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected => {
+                "Entscheidung zu Ihrer Meldung"
+            }
             EmailTemplateType::NewsletterConfirmation => {
                 "Aura Historia: Newsletter-Anmeldung bestätigen"
             }
@@ -223,6 +236,9 @@ pub(crate) const fn subject(
                 "Mise à jour de votre demande de partenariat"
             }
             EmailTemplateType::ContentNoticeReceipt => "Nous avons bien reçu votre notification",
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected => {
+                "Décision concernant votre notification"
+            }
             EmailTemplateType::NewsletterConfirmation => {
                 "Aura Historia : Confirmez votre inscription à la newsletter"
             }
@@ -243,6 +259,9 @@ pub(crate) const fn subject(
                 "Actualización de tu solicitud de asociación"
             }
             EmailTemplateType::ContentNoticeReceipt => "Hemos recibido su notificación",
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected => {
+                "Decisión sobre su notificación"
+            }
             EmailTemplateType::NewsletterConfirmation => {
                 "Aura Historia: Confirma tu suscripción al boletín"
             }
@@ -263,6 +282,9 @@ pub(crate) const fn subject(
                 "Aggiornamento della tua richiesta di partnership"
             }
             EmailTemplateType::ContentNoticeReceipt => "Abbiamo ricevuto la sua segnalazione",
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected => {
+                "Decisione sulla sua segnalazione"
+            }
             EmailTemplateType::NewsletterConfirmation => {
                 "Aura Historia: Conferma l'iscrizione alla newsletter"
             }
@@ -277,6 +299,9 @@ pub(crate) const fn subject(
             EmailTemplateType::PartnershipApplicationApproval => "Partnership application approved",
             EmailTemplateType::PartnershipApplicationRejection => "Partnership application update",
             EmailTemplateType::ContentNoticeReceipt => "We have received your notice",
+            EmailTemplateType::ContentNoticeApproved | EmailTemplateType::ContentNoticeRejected => {
+                "Decision on your notice"
+            }
             EmailTemplateType::NewsletterConfirmation => {
                 "Aura Historia: Confirm your newsletter subscription"
             }
@@ -302,6 +327,8 @@ const fn utm_campaign(template_type: EmailTemplateType) -> &'static str {
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application-approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application-rejection",
         EmailTemplateType::ContentNoticeReceipt => "content-notice-receipt",
+        EmailTemplateType::ContentNoticeApproved => "content-notice-approved",
+        EmailTemplateType::ContentNoticeRejected => "content-notice-rejected",
         EmailTemplateType::NewsletterConfirmation => "newsletter-confirmation",
     }
 }
@@ -993,6 +1020,22 @@ mod tests {
         "Abbiamo ricevuto la sua segnalazione"
     )]
     #[case(
+        EmailTemplateType::ContentNoticeApproved,
+        "Entscheidung zu Ihrer Meldung",
+        "Decision on your notice",
+        "Décision concernant votre notification",
+        "Decisión sobre su notificación",
+        "Decisione sulla sua segnalazione"
+    )]
+    #[case(
+        EmailTemplateType::ContentNoticeRejected,
+        "Entscheidung zu Ihrer Meldung",
+        "Decision on your notice",
+        "Décision concernant votre notification",
+        "Decisión sobre su notificación",
+        "Decisione sulla sua segnalazione"
+    )]
+    #[case(
         EmailTemplateType::NewsletterConfirmation,
         "Aura Historia: Newsletter-Anmeldung bestätigen",
         "Aura Historia: Confirm your newsletter subscription",
@@ -1042,6 +1085,14 @@ mod tests {
     )]
     #[case(
         EmailTemplateType::ContentNoticeReceipt,
+        "Content Notice | Aura Historia"
+    )]
+    #[case(
+        EmailTemplateType::ContentNoticeApproved,
+        "Content Notice | Aura Historia"
+    )]
+    #[case(
+        EmailTemplateType::ContentNoticeRejected,
         "Content Notice | Aura Historia"
     )]
     #[case(
@@ -1495,6 +1546,8 @@ mod tests {
         "partnership-application-rejection"
     )]
     #[case(EmailTemplateType::ContentNoticeReceipt, "content-notice-receipt")]
+    #[case(EmailTemplateType::ContentNoticeApproved, "content-notice-approved")]
+    #[case(EmailTemplateType::ContentNoticeRejected, "content-notice-rejected")]
     #[case(EmailTemplateType::NewsletterConfirmation, "newsletter-confirmation")]
     fn should_keep_the_utm_campaign_of_every_email_kind_stable(
         #[case] template_type: EmailTemplateType,

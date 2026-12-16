@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-at-close",
-  "verifiedAt": "2026-12-15T17:36:20.151082Z",
+  "run": "2026-12-16-at-04",
+  "verifiedAt": "2026-12-16T07:01:07.593333Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-15T17:36:20.151082Z",
-  "dealersCheckedThisRun": 1,
+  "fullVerifiedAt": "2026-12-16T07:01:07.593333Z",
+  "dealersCheckedThisRun": 0,
   "dealersReused": 0,
   "counts": {
-    "parties": 1,
-    "listingSources": 1,
-    "locations": 1,
-    "logos": 1,
-    "identifiedPlatforms": 1,
-    "deliveryProfiles": 1,
-    "emptyIngestionMethods": 1,
+    "parties": 0,
+    "listingSources": 0,
+    "locations": 0,
+    "logos": 0,
+    "identifiedPlatforms": 0,
+    "deliveryProfiles": 0,
+    "emptyIngestionMethods": 0,
     "ingestionConfigured": 0,
-    "excluded": 0,
+    "excluded": 1,
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 6823,
-    "listingSources": 6888
+    "parties": 6827,
+    "listingSources": 6891
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
@@ -30,19 +30,5 @@
     "Profile terms and active defaults match reviewed observations",
     "Inventory inheritance has explicit evidence or the single-location dealer policy"
   ],
-  "dealers": [
-    {
-      "domain": "zvab.com",
-      "listingSourceId": "ls_01m6gpq9xae15br30srbpha6h8",
-      "partyId": "pty_01m6gpq9wmeax9qsxyec6v20ac",
-      "locations": 1,
-      "logo": true,
-      "platform": "ZVAB",
-      "deliveryProfile": true,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-12-15T17:36:20.147609Z",
-      "observationDigest": "1d38b7759061ccea3bee65e9bbdade576da683eb4d01674e8173bdb099d431d9"
-    }
-  ]
+  "dealers": []
 }

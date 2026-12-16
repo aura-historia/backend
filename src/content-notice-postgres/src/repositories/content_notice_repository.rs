@@ -1,10 +1,13 @@
 use crate::mapping::{CONTENT_NOTICE_COLUMNS, ContentNoticeRow, MappingError, content_notice};
 use crate::sql_error::is_temporary;
-use application::error::box_error;
-use content_notice_core::{content_notice::ContentNotice, content_notice_id::ContentNoticeId};
+use application::error::{box_error, static_error};
+use content_notice_core::{
+    content_notice::ContentNotice, content_notice_decision::ContentNoticeDecisionOutcome,
+    content_notice_id::ContentNoticeId,
+};
 use content_notice_service::ports::{
     ContentNoticeRepository, ContentNoticeRepositoryError, ContentNoticeRepositoryFactory,
-    ContentNoticeSubmissionFingerprint, VersionedContentNotice,
+    ContentNoticeStorageVersion, ContentNoticeSubmissionFingerprint, VersionedContentNotice,
 };
 use platform_postgres::SqlxTransaction;
 use sqlx::{AssertSqlSafe, PgConnection};
@@ -100,6 +103,58 @@ impl ContentNoticeRepository for Repository<'_> {
         .map(content_notice)
         .transpose()
         .map_err(invalid)
+    }
+
+    async fn find_by_id_for_update(
+        &mut self,
+        id: ContentNoticeId,
+    ) -> Result<Option<VersionedContentNotice>, ContentNoticeRepositoryError> {
+        sqlx::query_as::<_, ContentNoticeRow>(AssertSqlSafe(format!(
+            "SELECT {CONTENT_NOTICE_COLUMNS} FROM content_notices WHERE content_notice_id = $1 FOR UPDATE"
+        )))
+        .bind(id.into_uuid())
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(read)?
+        .map(content_notice)
+        .transpose()
+        .map_err(invalid)
+    }
+
+    async fn record_decision(
+        &mut self,
+        notice: &ContentNotice,
+        expected: ContentNoticeStorageVersion,
+    ) -> Result<VersionedContentNotice, ContentNoticeRepositoryError> {
+        let decision = notice
+            .decision()
+            .ok_or_else(|| ContentNoticeRepositoryError::Internal {
+                source: static_error("an undecided content notice has no decision to record"),
+            })?;
+        let (effect, reason) = match &decision.outcome {
+            ContentNoticeDecisionOutcome::Approved { effect } => (Some(effect.as_str()), None),
+            ContentNoticeDecisionOutcome::Rejected { reason } => (None, Some(reason.as_str())),
+        };
+        let expected = i64::try_from(expected.into_inner()).map_err(|error| {
+            ContentNoticeRepositoryError::Internal {
+                source: box_error(error),
+            }
+        })?;
+        sqlx::query_as::<_, ContentNoticeRow>(AssertSqlSafe(format!(
+            "UPDATE content_notices SET business_state = $2, decided_at = $3, decided_by = $4, decision_effect = $5, rejection_reason = $6, updated = $3, version = version + 1 WHERE content_notice_id = $1 AND version = $7 RETURNING {CONTENT_NOTICE_COLUMNS}"
+        )))
+        .bind(notice.id().into_uuid())
+        .bind(notice.state().as_str())
+        .bind(decision.decided_at)
+        .bind(decision.decided_by.into_uuid())
+        .bind(effect)
+        .bind(reason)
+        .bind(expected)
+        .fetch_optional(&mut *self.connection)
+        .await
+        .map_err(write)?
+        .ok_or(ContentNoticeRepositoryError::ConcurrencyConflict)
+        .and_then(|row| content_notice(row).map_err(invalid))
     }
 }
 

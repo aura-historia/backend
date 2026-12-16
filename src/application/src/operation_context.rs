@@ -450,6 +450,10 @@ mod tests {
                 "content-notices:read",
             ),
             (
+                CredentialCapability::ContentNoticesWrite,
+                "content-notices:write",
+            ),
+            (
                 CredentialCapability::SearchFiltersRead,
                 "search-filters:read",
             ),

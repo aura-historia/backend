@@ -16,8 +16,8 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use content_notice_core::{
-    content_notice_target::ContentNoticeTargetType, reason_category::ReasonCategory,
-    submitter_role::SubmitterRole,
+    content_notice_state::ContentNoticeState, content_notice_target::ContentNoticeTargetType,
+    reason_category::ReasonCategory, submitter_role::SubmitterRole,
 };
 use content_notice_service::use_cases::queries::list_admin_content_notices::{
     ContentNoticeCursor, ContentNoticeSearch, ContentNoticeSortKey, ListAdminContentNoticesRequest,
@@ -34,6 +34,8 @@ use time::OffsetDateTime;
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ListAdminContentNoticesQuery {
+    #[serde(default)]
+    state: Option<String>,
     #[serde(default)]
     target_type: Option<String>,
     #[serde(default)]
@@ -99,6 +101,7 @@ fn parse_list_admin_query(
         })?;
 
     let search = ContentNoticeSearch {
+        state: parse_code(query.state, "state", ContentNoticeState::from_code)?,
         target_type: parse_code(
             query.target_type,
             "targetType",
@@ -276,12 +279,13 @@ mod tests {
         };
 
         let request = parse_list_admin_query(Some(&format!(
-            "targetType=PRODUCT_LISTING&listingSourceId={listing_source_id}&productListingId={product_listing_id}&reasonCategory=RIGHTS_INFRINGEMENT&submitterRole=RIGHTS_HOLDER&created%5Bmin%5D=2026-01-01T00%3A00%3A00Z&created%5Bmax%5D=2026-12-31T23%3A59%3A59Z&sort=created&order=asc&size=200&searchAfter={}",
+            "state=SUBMITTED&targetType=PRODUCT_LISTING&listingSourceId={listing_source_id}&productListingId={product_listing_id}&reasonCategory=RIGHTS_INFRINGEMENT&submitterRole=RIGHTS_HOLDER&created%5Bmin%5D=2026-01-01T00%3A00%3A00Z&created%5Bmax%5D=2026-12-31T23%3A59%3A59Z&sort=created&order=asc&size=200&searchAfter={}",
             encode_search_after(cursor.clone()),
         )))?;
 
         assert_eq!(
             ContentNoticeSearch {
+                state: Some(ContentNoticeState::Submitted),
                 target_type: Some(ContentNoticeTargetType::ProductListing),
                 listing_source_id: Some(listing_source_id),
                 product_listing_id: Some(product_listing_id),
@@ -335,6 +339,7 @@ mod tests {
     #[test]
     fn should_reject_invalid_values() {
         for (query, expected) in [
+            ("state=submitted", "BAD_QUERY_PARAMETER_VALUE"),
             ("targetType=listing_source", "BAD_QUERY_PARAMETER_VALUE"),
             ("reasonCategory=SPAM", "BAD_QUERY_PARAMETER_VALUE"),
             ("submitterRole=ADMIN", "BAD_QUERY_PARAMETER_VALUE"),

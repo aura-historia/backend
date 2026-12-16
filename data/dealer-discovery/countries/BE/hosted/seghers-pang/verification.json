@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-be-baseline",
-  "verifiedAt": "2026-12-15T09:46:47.284095Z",
+  "run": "2026-12-16-be-final",
+  "verifiedAt": "2026-12-16T06:56:01.357139Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-15T09:46:47.284095Z",
-  "dealersCheckedThisRun": 1,
+  "fullVerifiedAt": "2026-12-16T06:56:01.357139Z",
+  "dealersCheckedThisRun": 0,
   "dealersReused": 0,
   "counts": {
-    "parties": 1,
-    "listingSources": 1,
-    "locations": 2,
+    "parties": 0,
+    "listingSources": 0,
+    "locations": 0,
     "logos": 0,
-    "identifiedPlatforms": 1,
+    "identifiedPlatforms": 0,
     "deliveryProfiles": 0,
-    "emptyIngestionMethods": 1,
+    "emptyIngestionMethods": 0,
     "ingestionConfigured": 0,
-    "excluded": 0,
+    "excluded": 1,
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 6785,
-    "listingSources": 6850
+    "parties": 6824,
+    "listingSources": 6888
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
@@ -30,19 +30,9 @@
     "Profile terms and active defaults match reviewed observations",
     "Inventory inheritance has explicit evidence or the single-location dealer policy"
   ],
-  "dealers": [
-    {
-      "domain": "anticstore.com",
-      "listingSourceId": "ls_01m6gyayjne9jr3jmmmmav3hhz",
-      "partyId": "pty_01m6gyayj5e9jb4aw83rtqdkz8",
-      "locations": 2,
-      "logo": false,
-      "platform": "ANTICSTORE",
-      "deliveryProfile": false,
-      "ingestionMethods": [],
-      "verified": true,
-      "verifiedAt": "2026-12-15T09:46:47.267270Z",
-      "observationDigest": "a41fbfd1f2286ab79f2fb8a0e472cd3e4e6ae0a0b4cb71499ad29f193fadf53f"
-    }
-  ]
+  "dealers": [],
+  "priorSourceRemovalReadback": {
+    "status": "NOT_FOUND",
+    "checkedOn": "2026-12-16"
+  }
 }

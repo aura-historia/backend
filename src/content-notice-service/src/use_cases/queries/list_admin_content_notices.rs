@@ -34,6 +34,8 @@ use user_service::ports::UserAdminReaderFactory;
 /// appears in URLs or access logs.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ContentNoticeSearch {
+    /// `SUBMITTED` is the open queue; `APPROVED` and `REJECTED` are decided notices.
+    pub state: Option<ContentNoticeState>,
     pub target_type: Option<ContentNoticeTargetType>,
     /// Matches notices about the listing source itself and about any of its listings.
     pub listing_source_id: Option<ListingSourceId>,
@@ -94,7 +96,8 @@ impl ListAdminContentNoticesRequest {
     pub fn scope_binding(&self) -> ScopeBinding {
         let search = &self.search;
         let sort = self.effective_sort();
-        ScopeBinding::builder("content-notice-admin-search/v1")
+        ScopeBinding::builder("content-notice-admin-search/v2")
+            .optional_part(search.state.map(ContentNoticeState::as_str))
             .optional_part(search.target_type.map(ContentNoticeTargetType::as_str))
             .optional_part(
                 search
@@ -417,6 +420,7 @@ mod tests {
     fn filtered_request() -> ListAdminContentNoticesRequest {
         ListAdminContentNoticesRequest {
             search: ContentNoticeSearch {
+                state: Some(ContentNoticeState::Submitted),
                 target_type: Some(ContentNoticeTargetType::ProductListing),
                 listing_source_id: Some(ListingSourceId::new()),
                 product_listing_id: Some(ProductListingId::new()),
@@ -590,6 +594,10 @@ mod tests {
 
         let base = filtered_request();
         let variants = [
+            ContentNoticeSearch {
+                state: Some(ContentNoticeState::Approved),
+                ..base.search.clone()
+            },
             ContentNoticeSearch {
                 target_type: Some(ContentNoticeTargetType::ListingSource),
                 ..base.search.clone()

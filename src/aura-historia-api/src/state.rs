@@ -109,6 +109,7 @@ use search_filter_service::use_cases::{
 };
 use woocommerce_service::WoocommerceWebhookIntakeUseCase;
 
+use content_notice_service::use_cases::commands::decide_content_notice::DecideContentNoticeUseCase;
 use content_notice_service::use_cases::commands::submit_content_notice::SubmitContentNoticeUseCase;
 use std::sync::Arc;
 use user_service::ports::stripe_subscription_sync::StripeWebhookVerifier;
@@ -1219,6 +1220,7 @@ pub struct ContentNoticesState {
     pub(crate) submit: Arc<dyn SubmitContentNoticeUseCase>,
     pub(crate) list_admin: Arc<dyn ListAdminContentNoticesUseCase>,
     pub(crate) get_admin: Arc<dyn GetAdminContentNoticeUseCase>,
+    pub(crate) decide: Arc<dyn DecideContentNoticeUseCase>,
     pub(crate) authenticator: Arc<dyn TokenAuthenticator>,
 }
 
@@ -1227,12 +1229,14 @@ impl ContentNoticesState {
         submit: Arc<dyn SubmitContentNoticeUseCase>,
         list_admin: Arc<dyn ListAdminContentNoticesUseCase>,
         get_admin: Arc<dyn GetAdminContentNoticeUseCase>,
+        decide: Arc<dyn DecideContentNoticeUseCase>,
         authenticator: Arc<dyn TokenAuthenticator>,
     ) -> Self {
         Self {
             submit,
             list_admin,
             get_admin,
+            decide,
             authenticator,
         }
     }

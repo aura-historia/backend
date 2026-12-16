@@ -68,11 +68,11 @@ impl ProductListingEmbeddingReader for SqlxProductListingEmbeddingReader<'_> {
     ) -> Result<Option<ProductListingEmbedding>, ProductListingEmbeddingReadError> {
         let query = match lookup {
             ProductListingEmbeddingLookup::ById(product_listing_id) => sqlx::query_as::<_, ProductListingEmbeddingRow>(
-                "SELECT product_listing_id, embedding, lifecycle, availability FROM product_listings WHERE product_listing_id = $1",
+                "SELECT product_listing_id, embedding, lifecycle, availability FROM product_listings WHERE product_listing_id = $1 AND taken_down_at IS NULL",
             )
             .bind(product_listing_id.as_uuid()),
             ProductListingEmbeddingLookup::ByTitleSlug(product_listing_title_slug_id) => sqlx::query_as::<_, ProductListingEmbeddingRow>(
-                "SELECT p.product_listing_id, p.embedding, p.lifecycle, p.availability FROM product_listings p WHERE p.product_listing_title_slug_id = $1",
+                "SELECT p.product_listing_id, p.embedding, p.lifecycle, p.availability FROM product_listings p WHERE p.product_listing_title_slug_id = $1 AND p.taken_down_at IS NULL",
             )
             .bind(product_listing_title_slug_id.as_ref()),
         };

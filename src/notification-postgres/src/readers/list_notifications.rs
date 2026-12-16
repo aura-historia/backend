@@ -110,8 +110,10 @@ impl NotificationListReader for SqlxNotificationListReader {
             usize::try_from(limit).map_err(|source| NotificationListReadError::ReadFailed {
                 source: box_error(source),
             })?;
+        // A notification of a taken-down listing is hidden with the listing
+        // (docs/product-listing.md#takedown); its snapshot still carries the listing's content.
         let rows = sqlx::query_as::<_, NotificationListRow>(
-            "WITH notification_page AS (SELECT n.notification_id, n.user_id, n.kind, n.origin_event_id, n.product_listing_id, n.user_search_filter_id, n.partnership_application_id, n.payload_version, n.payload, n.seen, n.created, n.updated FROM notifications n WHERE n.user_id = $1 AND ($2::timestamptz IS NULL OR (n.created, n.notification_id) < ($2, $3)) ORDER BY n.created DESC, n.notification_id DESC LIMIT $4) SELECT p.notification_id, p.user_id, p.kind, p.origin_event_id, p.product_listing_id, p.user_search_filter_id, p.partnership_application_id, p.payload_version, p.payload, p.seen, p.created, p.updated, u.show_unassessed_or_sensitive_content FROM users u LEFT JOIN notification_page p ON TRUE WHERE u.user_id = $1 ORDER BY p.created DESC NULLS LAST, p.notification_id DESC NULLS LAST",
+            "WITH notification_page AS (SELECT n.notification_id, n.user_id, n.kind, n.origin_event_id, n.product_listing_id, n.user_search_filter_id, n.partnership_application_id, n.payload_version, n.payload, n.seen, n.created, n.updated FROM notifications n WHERE n.user_id = $1 AND NOT EXISTS (SELECT 1 FROM product_listings taken_down WHERE taken_down.product_listing_id = n.product_listing_id AND taken_down.taken_down_at IS NOT NULL) AND ($2::timestamptz IS NULL OR (n.created, n.notification_id) < ($2, $3)) ORDER BY n.created DESC, n.notification_id DESC LIMIT $4) SELECT p.notification_id, p.user_id, p.kind, p.origin_event_id, p.product_listing_id, p.user_search_filter_id, p.partnership_application_id, p.payload_version, p.payload, p.seen, p.created, p.updated, u.show_unassessed_or_sensitive_content FROM users u LEFT JOIN notification_page p ON TRUE WHERE u.user_id = $1 ORDER BY p.created DESC NULLS LAST, p.notification_id DESC NULLS LAST",
         )
         .bind(user_id.into_uuid())
         .bind(cursor.map(|cursor| cursor.created))
@@ -194,7 +196,9 @@ fn missing_notification_column(column: &'static str) -> NotificationListReadErro
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::listing_source_partners::tests::{dissolve_partnership, seed_listing_source};
+    use crate::listing_source_partners::tests::{
+        dissolve_partnership, lift_takedown, seed_listing_source, seed_taken_down_listing,
+    };
     use listing_source_core::ListingSourceId;
     use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
 
@@ -205,11 +209,21 @@ mod tests {
         user_id: UserId,
         listing_source_id: ListingSourceId,
     ) {
+        seed_watchlist_notification_of(pool, user_id, listing_source_id, uuid::Uuid::now_v7())
+            .await;
+    }
+
+    async fn seed_watchlist_notification_of(
+        pool: &PgPool,
+        user_id: UserId,
+        listing_source_id: ListingSourceId,
+        product_listing_id: uuid::Uuid,
+    ) {
         sqlx::query("INSERT INTO notifications (notification_id, user_id, kind, origin_event_id, product_listing_id, payload_version, payload) VALUES ($1, $2, 'WATCHLIST_PRICE_CHANGED', $3, $4, 1, $5)")
             .bind(uuid::Uuid::now_v7())
             .bind(user_id.into_uuid())
             .bind(uuid::Uuid::now_v7())
-            .bind(uuid::Uuid::now_v7())
+            .bind(product_listing_id)
             .bind(serde_json::json!({
                 "type": "WATCHLIST",
                 "snapshot": {
@@ -267,5 +281,46 @@ mod tests {
         dissolve_partnership(&pool, partner).await;
 
         assert_eq!(vec![false, false], partner_flags(&reader, user_id).await);
+    }
+
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_hide_notifications_of_a_taken_down_listing_until_lifted() {
+        let pool = get_postgres_client().await;
+        let user_id = UserId::new();
+        sqlx::query(
+            "INSERT INTO users (user_id, email, tier, role) VALUES ($1, $2, 'FREE', 'USER')",
+        )
+        .bind(user_id.into_uuid())
+        .bind(format!("{user_id}@example.test"))
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed user: {error}"));
+        let source = seed_listing_source(&pool, None).await;
+        let taken_down = seed_taken_down_listing(&pool, source).await;
+        // A notification outlives its listing, so one of a deleted listing stays listed.
+        let deleted = uuid::Uuid::now_v7();
+        seed_watchlist_notification_of(&pool, user_id, source, taken_down).await;
+        seed_watchlist_notification_of(&pool, user_id, source, deleted).await;
+        let reader = SqlxNotificationListReader::new(pool.clone());
+        let listed = || async {
+            let mut listed = reader
+                .list_for_user(user_id, None, 100)
+                .await
+                .unwrap_or_else(|error| panic!("list notifications: {error}"))
+                .items
+                .iter()
+                .map(|item| item.content.product_listing_id().map(|id| id.into_uuid()))
+                .collect::<Vec<_>>();
+            listed.sort_unstable();
+            listed
+        };
+
+        assert_eq!(vec![Some(deleted)], listed().await);
+
+        lift_takedown(&pool, taken_down).await;
+
+        let mut expected = vec![Some(deleted), Some(taken_down)];
+        expected.sort_unstable();
+        assert_eq!(expected, listed().await);
     }
 }

@@ -1,9 +1,9 @@
 {
-  "run": "2026-12-15-be-baseline",
-  "verifiedAt": "2026-12-15T09:46:47.164967Z",
+  "run": "2026-12-16-be-final",
+  "verifiedAt": "2026-12-16T06:56:10.415304Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-15T09:46:47.164967Z",
+  "fullVerifiedAt": "2026-12-16T06:56:10.415304Z",
   "dealersCheckedThisRun": 1,
   "dealersReused": 0,
   "counts": {
@@ -19,8 +19,8 @@
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 6785,
-    "listingSources": 6850
+    "parties": 6824,
+    "listingSources": 6888
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
@@ -41,7 +41,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-12-15T09:46:47.161238Z",
+      "verifiedAt": "2026-12-16T06:56:10.410312Z",
       "observationDigest": "6ebb0994bfa09ec9cd63cd52c165c20d5c2ff394cae37de9b3f221a1ab5881e1"
     }
   ]

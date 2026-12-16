@@ -210,3 +210,82 @@ async fn should_accept_an_anonymous_report_of_illegal_content_without_a_receipt(
         "no receipt was enqueued: {body}"
     );
 }
+
+async fn decide(
+    token: &str,
+    id: &str,
+    body: serde_json::Value,
+) -> (reqwest::StatusCode, serde_json::Value) {
+    let response = reqwest::Client::new()
+        .post(format!(
+            "{}/v1/admin/content-notices/{id}/decision",
+            AURA_API.base_url()
+        ))
+        .bearer_auth(token)
+        .json(&body)
+        .send()
+        .await
+        .unwrap_or_else(|error| panic!("failed to decide content notice: {error}"));
+    json_response(response).await
+}
+
+#[aura_integration_test(services = [crate::api_support::API_TEST_STATE, BUSINESS_SCHEMA, OPENSEARCH, &AURA_API], isolated = true)]
+async fn should_let_only_admins_with_the_write_scope_approve_a_notice_once_and_withdraw_its_source()
+{
+    let listing_source_id = ListingSourceId::try_from(seed_listing_source().await).unwrap();
+    submit_provider_opt_out(listing_source_id).await;
+    let admin = token(
+        "ADMIN",
+        HashSet::from([Scope::ContentNoticesRead, Scope::ContentNoticesWrite]),
+    )
+    .await;
+    let (_, page, _) = list(&admin).await;
+    let id = page["items"][0]["contentNoticeId"]
+        .as_str()
+        .expect("submitted notice is listed")
+        .to_owned();
+    let approve = json!({"outcome": "APPROVED", "expectedVersion": 1});
+
+    for forbidden in [
+        token("ADMIN", HashSet::from([Scope::ContentNoticesRead])).await,
+        token("USER", HashSet::from([Scope::ContentNoticesWrite])).await,
+    ] {
+        let (status, body) = decide(&forbidden, &id, approve.clone()).await;
+        assert_problem(status, &body, reqwest::StatusCode::FORBIDDEN, "FORBIDDEN");
+    }
+
+    let (status, body) = decide(&admin, &id, approve.clone()).await;
+    assert_eq!(reqwest::StatusCode::OK, status, "{body}");
+    assert_eq!(json!("APPROVED"), body["state"]);
+    assert_eq!(json!(2), body["version"]);
+    assert_eq!(json!("REMOVED"), body["decision"]["removalEffect"]);
+
+    let (status, again) = decide(
+        &admin,
+        &id,
+        json!({"outcome": "REJECTED", "rejectionReason": "Doch nicht.", "expectedVersion": 2}),
+    )
+    .await;
+    assert_problem(
+        status,
+        &again,
+        reqwest::StatusCode::CONFLICT,
+        "CONTENT_NOTICE_ALREADY_DECIDED",
+    );
+
+    let (_, details, _) = admin_get(&admin, &format!("/{id}")).await;
+    assert_eq!(body["decision"], details["decision"]);
+    assert_eq!(
+        json!({"status": "PENDING", "attempts": 0}),
+        details["decisionEmail"]
+    );
+    assert_eq!(json!(true), details["removal"]["inForce"]);
+    assert_eq!(
+        json!("WITHDRAW_LISTINGS"),
+        details["removal"]["listingJob"]["action"]
+    );
+    assert_eq!(
+        json!("WITHDRAWN"),
+        details["currentTarget"]["listingSource"]["lifecycle"]
+    );
+}

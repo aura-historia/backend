@@ -84,7 +84,7 @@ fn invalid_source(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use notification_core::external_email::{ContentNoticeReceiptTarget, ExternalEmailContent};
+    use notification_core::external_email::{ContentNoticeEmailTarget, ExternalEmailContent};
     use serde_json::json;
 
     fn row() -> ExternalEmailSourceRow {
@@ -120,7 +120,7 @@ mod tests {
             panic!("the row holds a content notice receipt");
         };
         assert_eq!("Antik Shop", receipt.provider_name.as_ref());
-        assert_eq!(ContentNoticeReceiptTarget::ListingSource, receipt.target);
+        assert_eq!(ContentNoticeEmailTarget::ListingSource, receipt.target);
         Ok(())
     }
 

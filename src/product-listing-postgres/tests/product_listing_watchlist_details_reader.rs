@@ -259,6 +259,75 @@ async fn should_retain_withdrawn_product_in_watchlist_collection() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_leave_taken_down_listings_out_of_watchlist_pages_until_lifted() {
+    let pool = get_postgres_client().await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    let taken_down = persist_product(&pool, "watchlist-taken-down", None, None).await;
+    let visible = persist_product(&pool, "watchlist-visible", None, None).await;
+    // The taken-down entry is the newest, so it would fill a one-entry first page.
+    insert_watchlist(
+        &pool,
+        user_id,
+        taken_down.id(),
+        true,
+        OffsetDateTime::UNIX_EPOCH + Duration::days(1),
+    )
+    .await;
+    insert_watchlist(
+        &pool,
+        user_id,
+        visible.id(),
+        true,
+        OffsetDateTime::UNIX_EPOCH,
+    )
+    .await;
+    set_taken_down(&pool, taken_down.id(), true).await;
+    let first_page = ProductListingWatchlistDetailsRequest {
+        user_id,
+        language: Language::En,
+        cursor: Cursor {
+            size: 1,
+            search_after: None,
+        },
+    };
+
+    let page = find_for_user_page(&pool, &first_page).await;
+
+    assert_eq!(
+        vec![visible.id()],
+        page.items
+            .iter()
+            .map(|view| view.item.product_listing_id)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(None, page.cursor.search_after);
+
+    set_taken_down(&pool, taken_down.id(), false).await;
+    let page = find_for_user_page(&pool, &first_page).await;
+    assert_eq!(
+        vec![taken_down.id()],
+        page.items
+            .iter()
+            .map(|view| view.item.product_listing_id)
+            .collect::<Vec<_>>()
+    );
+}
+
+/// Marks the listing taken down, or lifts its takedown, the way the takedown commands leave it.
+async fn set_taken_down(pool: &sqlx::PgPool, product_listing_id: ProductListingId, down: bool) {
+    let statement = if down {
+        "UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1"
+    } else {
+        "UPDATE product_listings SET lifecycle = 'ACTIVE', takedown_reason = NULL, taken_down_at = NULL, taken_down_by = NULL WHERE product_listing_id = $1"
+    };
+    sqlx::query(statement)
+        .bind(product_listing_id.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("set takedown: {error}"));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_page_watchlisted_products_by_created_desc_then_product_listing_id_asc() {
     let pool = get_postgres_client().await;
     let user_id = seed_user(&pool, "FREE", false).await;
@@ -353,7 +422,8 @@ async fn should_fetch_only_watched_listings_when_unwatched_listings_exist() {
     let unit_of_work = SqlxUnitOfWork::new(pool.clone());
     let mut tx = begin(&unit_of_work).await;
     // With only index-driven nested loops left, the read fetches exactly the listings it
-    // names: one for the watched listing, however many unwatched listings exist.
+    // names: the watched listing once for the page's takedown check and once for its
+    // details, however many unwatched listings exist.
     sqlx::raw_sql(
         "SET LOCAL enable_seqscan = off; \
          SET LOCAL enable_hashjoin = off; \
@@ -385,7 +455,7 @@ async fn should_fetch_only_watched_listings_when_unwatched_listings_exist() {
             .collect::<Vec<_>>(),
         vec![watched.id()]
     );
-    assert_eq!(1, fetched_by_read);
+    assert_eq!(2, fetched_by_read);
 }
 
 /// Listing rows this backend has read but not yet flushed to the shared statistics.

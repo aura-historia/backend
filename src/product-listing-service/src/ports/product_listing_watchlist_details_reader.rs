@@ -34,6 +34,7 @@ pub enum ProductListingWatchlistDetailsReadError {
 
 #[async_trait::async_trait]
 pub trait ProductListingWatchlistDetailsReader: Send {
+    /// A page of the user's watched listings, leaving out taken-down ones.
     async fn find_for_user(
         &mut self,
         request: &ProductListingWatchlistDetailsRequest,

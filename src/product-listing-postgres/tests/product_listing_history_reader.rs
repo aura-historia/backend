@@ -126,22 +126,94 @@ async fn should_read_service_owned_domain_history_by_id_and_title_slug() {
     ));
 }
 
-async fn read_history(
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_find_no_history_of_a_taken_down_listing_by_id_or_title_slug_until_lifted() {
+    let pool = get_postgres_client().await;
+    let unit_of_work = SqlxUnitOfWork::new(pool.clone());
+    let listing_source_id = seed_listing_source(&pool, "history-taken-down-source").await;
+    let mut product = sample_product(listing_source_id);
+    let payload = product
+        .take_pending_event_payload()
+        .unwrap_or_else(|| panic!("new product is missing discovered event"));
+    let event = stamp_product_listing_event(product.id(), OffsetDateTime::now_utc(), payload);
+    let mut transaction = begin(&unit_of_work).await;
+    SqlxProductListingRepositoryFactory::new()
+        .in_transaction(&mut transaction)
+        .insert(&product, event.event_id)
+        .await
+        .unwrap_or_else(|error| panic!("insert product: {error:?}"));
+    SqlxProductListingEventAppenderFactory::new()
+        .in_transaction(&mut transaction)
+        .append(&event)
+        .await
+        .unwrap_or_else(|error| panic!("append event: {error:?}"));
+    transaction
+        .commit()
+        .await
+        .unwrap_or_else(|error| panic!("commit: {error}"));
+    let lookups = [
+        ProductListingHistoryLookup::ById(product.id()),
+        ProductListingHistoryLookup::ByTitleSlug(product.title_slug_id().clone()),
+    ];
+    set_taken_down(&pool, product.id(), true).await;
+
+    for lookup in lookups.clone() {
+        assert_eq!(None, find_history(&unit_of_work, &lookup).await);
+    }
+
+    set_taken_down(&pool, product.id(), false).await;
+    for lookup in lookups {
+        let history = find_history(&unit_of_work, &lookup)
+            .await
+            .unwrap_or_else(|| panic!("history of the lifted listing is missing"));
+        assert_eq!(
+            vec![event.event_id],
+            history
+                .iter()
+                .map(|entry| entry.event_id)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+/// Marks the listing taken down, or lifts its takedown, the way the takedown commands leave it.
+async fn set_taken_down(pool: &sqlx::PgPool, product_listing_id: ProductListingId, down: bool) {
+    let statement = if down {
+        "UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1"
+    } else {
+        "UPDATE product_listings SET lifecycle = 'ACTIVE', takedown_reason = NULL, taken_down_at = NULL, taken_down_by = NULL WHERE product_listing_id = $1"
+    };
+    sqlx::query(statement)
+        .bind(product_listing_id.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("set takedown: {error}"));
+}
+
+async fn find_history(
     unit_of_work: &SqlxUnitOfWork,
-    lookup: ProductListingHistoryLookup,
-) -> Vec<product_listing_service::use_cases::ProductListingHistoryEntry> {
+    lookup: &ProductListingHistoryLookup,
+) -> Option<Vec<product_listing_service::use_cases::ProductListingHistoryEntry>> {
     let mut transaction = begin(unit_of_work).await;
     let history = SqlxProductListingHistoryReaderFactory::new()
         .in_transaction(&mut transaction)
-        .find_history(&lookup)
+        .find_history(lookup)
         .await
-        .unwrap_or_else(|error| panic!("read history: {error:?}"))
-        .unwrap_or_else(|| panic!("history source is missing"));
+        .unwrap_or_else(|error| panic!("read history: {error:?}"));
     transaction
         .commit()
         .await
         .unwrap_or_else(|error| panic!("commit history read: {error}"));
     history
+}
+
+async fn read_history(
+    unit_of_work: &SqlxUnitOfWork,
+    lookup: ProductListingHistoryLookup,
+) -> Vec<product_listing_service::use_cases::ProductListingHistoryEntry> {
+    find_history(unit_of_work, &lookup)
+        .await
+        .unwrap_or_else(|| panic!("history source is missing"))
 }
 
 fn sample_product(listing_source_id: ListingSourceId) -> ProductListing {

@@ -44,7 +44,7 @@ Query exact values OR together; orderability expands to these values. Supplying 
 ## Lifecycle and absence semantics
 
 - New listings are `ACTIVE`. Ordinary listing-data mutation requires an active listing.
-- `WITHDRAWN` means the source no longer offers/publishes the listing. Withdrawal clears availability but retains sale observation, history, watch state and quota occupancy. It is reversible, not physical purge or retention cleanup.
+- `WITHDRAWN` means the source no longer offers/publishes the listing. Withdrawal clears availability but retains sale observation, history, watch state and quota occupancy; a [takedown](#takedown) additionally hides them. It is reversible, not physical purge or retention cleanup.
 - Only explicit restore/upsert intent restores a withdrawn listing. Restore starts without an availability assertion; upsert then applies supplied facts.
 - A [takedown](#takedown) keeps a listing `WITHDRAWN`: neither restore nor upsert restores it until an administrator lifts the takedown.
 - Absent availability on an active listing means no sufficiently reliable current assertion. It does not mean unavailable, sold, unchanged or extraction failure.
@@ -123,12 +123,19 @@ proper name with a language-specific letter would decide it. The
 [reviewed fixtures](normalization-replay.md#reviewed-fixtures) pin repaired, unchanged and
 mixed-language examples.
 
-Stored titles and events, and in-flight ingestion jobs and outbox snapshots, written by an earlier
-constructor remain readable when they satisfy the structural rules, including the bounded
+Stored titles and events, and in-flight ingestion jobs and outbox snapshots, written by an
+earlier constructor remain readable when they satisfy the structural rules, including the bounded
 trailing whitespace of the old constructor and shortened ellipses from prior rehydration.
 Readers present the current canonical value without rewriting immutable history; a later
-aggregate write stores it. Leading whitespace, case/punctuation changes and overlength
-titles still fail validation. This compatibility does not regenerate public IDs or slugs.
+aggregate write stores it. A stored title change whose texts the current constructor presents
+as equal, such as `𝐕𝐚𝐬𝐞` to `Vase`, stays readable and is shown with equal values; one whose
+stored texts are equal is invalid. A title with no text left, such as one made only of
+pictographs, is absent on either side of a change; a stored empty title is invalid. Leading
+whitespace, case/punctuation changes and overlength titles still fail validation. This
+compatibility does not regenerate public IDs or slugs. Notification snapshots hold titles
+written by an earlier constructor too: they are presented through the constructor without
+structural validation, and a title with no text left is left out so that another language is
+shown.
 
 After construction, text comparisons trim and collapse Unicode whitespace runs while retaining
 word boundaries, language and presence. Equivalent text preserves stored formatting and is a
@@ -224,7 +231,9 @@ While the takedown stands, nothing restores the listing:
 - A crawled, Shopify or WooCommerce revision completes as `IGNORED` (`PRODUCT_LISTING_TAKEN_DOWN`); the takedown adds no normalization issue of its own. Reapplication skips the withdrawn listing.
 - Its ListingSource's reinstatement leaves it withdrawn ([listing sources](listing-sources.md#listings-job)).
 
-Lifting the takedown removes the mark and restores the listing through the ordinary restore change, with unknown availability, also when it was already withdrawn before the takedown; like restore, it is refused while the listing's ListingSource is withdrawn (`409 LISTING_SOURCE_WITHDRAWN`). The next accepted ingestion refreshes its facts. Wire shapes and errors are owned by [OpenAPI](swagger.yaml).
+A taken-down listing is also hidden, not merely withdrawn: outside the administrator directory and detail, no read presents it or its content, and none leaves a placeholder in its place. Public detail, by ID or title slug, similar listings and public history are not found, over REST and MCP. The user's watchlist, saved-search matches and notifications leave it out, and a still pending email of one of its notifications is not sent. Its watchlist entries occupy no watchlist quota, since their users no longer see them, and tier reconciliation ranks them after every visible entry, so they keep or regain an active slot only where the visible entries leave room. Partner management reads, of the operator's own listings, still show it as `WITHDRAWN`. Watch state, matches and notifications are kept, not deleted. A takedown does not invalidate the CDN, so a cached anonymous public response can still be served for its shared cache lifetime, at most five minutes.
+
+Lifting the takedown removes the mark and restores the listing through the ordinary restore change, with unknown availability, also when it was already withdrawn before the takedown; like restore, it is refused while the listing's ListingSource is withdrawn (`409 LISTING_SOURCE_WITHDRAWN`). The next accepted ingestion refreshes its facts. Lifting also ends the hiding: every read shows the listing again, its watchlist entries in the state they had, even when that puts the user above their quota until they remove entries or their tier next changes. Wire shapes and errors are owned by [OpenAPI](swagger.yaml).
 
 ## Synchronous integration batches
 

@@ -262,6 +262,62 @@ async fn should_return_none_when_product_is_missing() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_find_a_taken_down_listing_neither_by_id_nor_by_title_slug_until_lifted() {
+    let pool = get_postgres_client().await;
+    let product = persist_product(&pool, "details-taken-down", None, None).await;
+    let user_id = seed_user(&pool, "FREE", false).await;
+    let lookups = [
+        ProductListingLookup::ById(product.id()),
+        ProductListingLookup::ByTitleSlug(product.title_slug_id().clone()),
+    ];
+    set_taken_down(&pool, product.id(), true).await;
+
+    for lookup in lookups.clone() {
+        for user_id in [None, Some(user_id)] {
+            let found = find_details_result(
+                &pool,
+                ProductListingDetailsReadRequest {
+                    lookup: lookup.clone(),
+                    language: Language::En,
+                    user_id,
+                },
+            )
+            .await
+            .unwrap_or_else(|error| panic!("read taken-down details: {error:?}"));
+            assert!(found.is_none(), "found taken-down listing by {lookup:?}");
+        }
+    }
+
+    set_taken_down(&pool, product.id(), false).await;
+    for lookup in lookups {
+        let view = find_details(
+            &pool,
+            ProductListingDetailsReadRequest {
+                lookup,
+                language: Language::En,
+                user_id: None,
+            },
+        )
+        .await;
+        assert_eq!(product.id(), view.product_listing_id);
+    }
+}
+
+/// Marks the listing taken down, or lifts its takedown, the way the takedown commands leave it.
+async fn set_taken_down(pool: &sqlx::PgPool, product_listing_id: ProductListingId, down: bool) {
+    let statement = if down {
+        "UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1"
+    } else {
+        "UPDATE product_listings SET lifecycle = 'ACTIVE', takedown_reason = NULL, taken_down_at = NULL, taken_down_by = NULL WHERE product_listing_id = $1"
+    };
+    sqlx::query(statement)
+        .bind(product_listing_id.as_uuid())
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("set takedown: {error}"));
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_join_all_postgres_user_state_sections_for_authenticated_user() {
     let pool = get_postgres_client().await;
     let product = persist_product(&pool, "details-user-state", None, None).await;

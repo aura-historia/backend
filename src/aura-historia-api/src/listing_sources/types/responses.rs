@@ -79,7 +79,7 @@ impl TryFrom<ListingSourceWithdrawal> for ListingSourceWithdrawalData {
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ListingSourceListingJobData {
+pub(crate) struct ListingSourceListingJobData {
     action: &'static str,
     state: &'static str,
     processed: u64,
@@ -99,7 +99,7 @@ struct ListingSourceListingJobData {
 impl ListingSourceListingJobData {
     /// The job of a withdrawn source withdraws its listings; an active source's job restores
     /// the ones its withdrawal withdrew.
-    fn new(lifecycle: ListingSourceLifecycle, job: ListingSourceListingJobView) -> Self {
+    pub(crate) fn new(lifecycle: ListingSourceLifecycle, job: ListingSourceListingJobView) -> Self {
         Self {
             action: match lifecycle {
                 ListingSourceLifecycle::Withdrawn => "WITHDRAW_LISTINGS",

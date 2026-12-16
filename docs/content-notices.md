@@ -149,8 +149,68 @@ the per-address budget already bounds receipts, and every accepted notice is ack
 
 ## States
 
-Every notice starts and, for now, stays `SUBMITTED`. Decision states come with the decision
-workflow; until then, admins communicate decisions outside the system.
+A notice starts `SUBMITTED`. An administrator decides it once, with
+`POST /v1/admin/content-notices/{contentNoticeId}/decision`: it becomes `APPROVED` or `REJECTED`
+for good. The notice stores the decision time, the deciding administrator and, for a rejection,
+the reason; no automated means decide (DSA Art. 16(6)).
+
+- **Final:** deciding a decided notice returns `409 CONTENT_NOTICE_ALREADY_DECIDED`, whatever
+  version the caller sent. Otherwise the decision carries the notice's `expectedVersion`; a stale
+  one returns `409 CONTENT_NOTICE_CONCURRENCY_CONFLICT`. Concurrent decisions on one notice are
+  serialized: one commits, the other sees a decided notice.
+- **Rejection reason:** required for `REJECTED` and refused for `APPROVED`. It is written for the
+  notifier and sent to them: trimmed, 1–5000 characters, line breaks and tabs allowed, no other
+  control characters, the rules of the explanation. It is never logged.
+- **Approval removes the target** in the decision's transaction, through the use cases of the
+  contexts that own it: a listing source is withdrawn with reason `CONTENT_NOTICE` and the notice
+  ID ([listing sources](listing-sources.md)), which schedules the withdrawal of its listings and
+  keeps its ingestion methods; a listing is taken down with the same reason
+  ([takedown](product-listing.md)). The notice records what the removal found:
+  `REMOVED`; `ALREADY_REMOVED` when the source was already withdrawn or the listing already taken
+  down for another reason, which stays and gets no second removal; or `TARGET_NOT_FOUND` when
+  the target no longer exists. The decision reads the target's current version itself, so a
+  target changed concurrently fails the decision, nothing is decided and deciding again may
+  succeed. An administrator can later reinstate the source or lift the takedown; the decision
+  stays.
+- **Rejection changes only the notice.**
+- **One transaction:** the decision, the removal and the [decision email](#decision-email)
+  intent commit together or not at all. A failed removal or enqueue fails the decision and
+  changes nothing; the OpenAPI operation lists the errors.
+
+The [OpenAPI](swagger.yaml) operation `adminDecideContentNotice` owns the request, response and
+errors.
+
+## Decision email
+
+Every decided notice with an email address gets one decision email to that address, the
+statement of reasons Art. 16(5) and 17 expect; without an address nobody is told, and the
+decision is still recorded.
+
+- **Delivery:** like the [receipt](#receipt-email), enqueued through
+  [external email delivery](events/flow.md#external-email-delivery) in the decision's
+  transaction, with the notice as origin (`CONTENT_NOTICE` and the notice ID). Its template kind
+  is `CONTENT_NOTICE_APPROVED` or `CONTENT_NOTICE_REJECTED`; the subject is the same for both.
+- **Copy:** each decision email goes as a hidden copy (BCC) to the mailbox in the worker's
+  required `CONTENT_NOTICE_DECISION_EMAIL_BCC` setting, so the team keeps what each notifier was
+  told; the notifier does not see it. A notice without an address gets no email and so no copy.
+- **Content:** the receipt's data from Aura Historia's side, with the decision time in UTC in
+  place of the receipt time: the reference, the provider name and what the notice covered (the
+  listing with its snapshot title, or the whole provider). An approval says the target was
+  removed and promises no more, since an administrator can reinstate the source or lift the
+  takedown; a rejection says it stays and adds the administrator's reason, escaped, with its line
+  breaks kept. Nothing the notifier typed is echoed.
+  [`ExternalEmailContent::content_notice_decision`](../src/notification-core/src/external_email.rs)
+  owns that selection.
+- **Redress:** every decision email says that a person reviewed the notice and no automated
+  means were used, that the notifier can challenge the decision by replying with their reasons
+  for a person to review it again (replies go to `NOTIFICATION_EMAIL_REPLY_TO`), and that this
+  leaves their right to go to court unaffected.
+- **Wording:** no account links and no advertising, as for the receipt. The
+  [approval](../mjml/content-notice/approved) and [rejection](../mjml/content-notice/rejected)
+  templates exist in `de`, `en`, `es`, `fr` and `it`; any other language gets English. Their
+  design is the `Email · content-notice/approved` and `Email · content-notice/rejected`
+  artboards, each with a listing and a whole-provider variant
+  ([email templates](../mjml/README.md)).
 
 ## Personal data
 
@@ -162,10 +222,13 @@ typed.
   messages, jobs or projections. The domain types redact them from `Debug` output, and
   the table is never captured by the outbox.
 - Admin lists offer no filter on personal data.
+- The rejection reason is free text an administrator writes for the notifier and can quote
+  personal data, so it follows the same rules: never logged, redacted from `Debug` output.
 
-Notices are kept until a retention rule exists; retention and erasure come with the decision
-workflow, which has to define what an erased notice still proves. The receipt message holds
-the notifier's address too; that retention rule must erase it by the notice's origin as well.
+Notices are kept until a retention rule exists, which has to define what an erased notice still
+proves. The receipt and decision messages hold the notifier's address too; that retention rule
+must erase them by the notice's origin as well. The copies of decision emails leave the system
+for the copy mailbox, so its retention is that mailbox's own.
 
 The table also stores two support values for the submission rules: the lowercased email
 address (absent without an address) and a SHA-256 fingerprint of the submission, which the
@@ -174,22 +237,26 @@ submission use case defines.
 ## Access
 
 Admin reads require the `ADMIN` role; delegated access tokens additionally need the scope
-`content-notices:read`. There is no write scope. The use case checks both inside its read
-transaction; route protection alone does not authorize. The counts in the admin overview are
-not notice reads: they follow the overview's own access rule (`admin-overview:read`).
+`content-notices:read`. A decision requires the `ADMIN` role and, for delegated tokens, the scope
+`content-notices:write`, and only a person decides: service and system principals are refused.
+Each use case checks the token's scope first and the role inside its transaction; route
+protection alone does not authorize. The counts in the admin overview are not notice reads: they
+follow the overview's own access rule (`admin-overview:read`).
 
 ## Admin review queue
 
-`GET /v1/admin/content-notices` lists notices newest first. Admins find new notices there and in
-the counts of the admin overview (`GET /v1/admin/overview`); there is no alert yet.
+`GET /v1/admin/content-notices` lists notices newest first; `state=SUBMITTED` is the open queue.
+Admins find new notices there and in the counts of the admin overview
+(`GET /v1/admin/overview`), which counts open notices apart from approved and rejected ones;
+there is no alert yet.
 
 - Each item is a summary: target, the listing source name, listing title and partner flag from
   the snapshot, role, category, and the submitter's name and email, each omitted when the
   notifier gave none. A notice without both is shown as anonymous; one without an email cannot
   be answered. The explanation and URLs are left to the detail read.
-- Filters cover the target kind, a listing source (notices about the source and about its
-  listings), a listing, the category, the role and the creation time. There is no filter on
-  personal data and none on the state, which is always `SUBMITTED` until decisions exist.
+- Filters cover the state, the target kind, a listing source (notices about the source and about
+  its listings), a listing, the category, the role and the creation time. There is no filter on
+  personal data.
 - Pagination is a keyset over `(created, content_notice_id)`, both in the requested direction,
   read in one query per page. The cursor carries the last position and a binding of the filters
   and sort; a cursor presented with other filters or another sort is rejected.
@@ -204,12 +271,17 @@ errors.
 needs to handle it: the submitted content, the snapshot, and the target as it is now.
 
 - The snapshot never changes. The current target is read live in the same query as the notice:
-  whether the listing source still exists, its name, slug, ingestion methods and partner status
-  (same rule as at submission), and for a listing target whether the listing exists and its
-  lifecycle. A target that no longer exists is reported as such; the notice is still returned.
+  whether the listing source still exists, its name, lifecycle, slug, ingestion methods and
+  partner status (same rule as at submission), and for a listing target whether the listing
+  exists and its lifecycle. A target that no longer exists is reported as such; the notice is
+  still returned.
 - The [receipt](#receipt-email) delivery is read in the same query, found by its origin. It is
   omitted only when no receipt was enqueued, which is always the case for a notice without an
   email address.
+- A decided notice adds its `decision` and, when one was enqueued, the delivery of its
+  [decision email](#decision-email) (`decisionEmail`), read the same way. An approved notice adds
+  `removal`: whether the target is withdrawn or taken down for this notice now, and while a source
+  is, the progress of the job that withdraws its listings.
 - A stored notice that breaks an invariant, or an unknown stored value, fails the read instead of
   being defaulted.
 - Responses are never cached.
@@ -218,6 +290,7 @@ The [OpenAPI](swagger.yaml) operation `adminGetContentNotice` owns the response 
 
 ## References
 
-- Schema: [migration](../migrations/20261114090000_content_notices_and_external_email.sql).
+- Schema: [notices](../migrations/20261114090000_content_notices_and_external_email.sql) and
+  [decisions](../migrations/20261216090000_content_notice_decisions.sql).
 - Public contract: [OpenAPI](swagger.yaml) and the [changelog](CHANGELOG.md).
 - Object ID prefix `ntc`: [object IDs](object-ids.md).

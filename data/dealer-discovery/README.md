@@ -6,15 +6,9 @@ workflow and [API notes](../../.agents/skills/discover-antique-dealers/reference
 explain the onboarding operations. Discovery order is Germany → Central Europe →
 rest of Europe → US → Canada; suitable incidental finds elsewhere are welcome.
 
-Add independent dealers, with first-party evidence and assessed confidence above 95%
-for every imported fact. **Never onboard a marketplace or any multi-seller platform, nor a
-seller whose only URL is a page on one** (`EXCLUDED` with reason code `MARKETPLACE_HOSTED`,
-nothing created in the API; the skill has the rule and the check). Exclude businesses that mainly are auctions (a dealer
-with an own fixed-price shop and auctions on the side stays eligible, see the skill) and
-contemporary-art businesses (galleries of living artists, artists selling their own work, shops for new
-prints, editions or decor art; `EXCLUDED` with reason code `CONTEMPORARY_ART`, see the
-skill for the line). Stock must be predominantly (more than half) antique or vintage (before about 1970), and a catalogue of 300,000 or more product listings is not onboarded (such dealers become partners later; `CATALOGUE_TOO_LARGE_PARTNER_CANDIDATE`), see the skill. Historical militaria alone is not disqualifying. Do not contact
-merchants or create partnerships.
+Add independent dealers that meet the scope and the discovery rules of
+[Provider eligibility](../../docs/provider-eligibility.md), which owns every criterion, with
+first-party evidence for every imported fact. Do not contact merchants or create partnerships.
 **Leave ingestion methods empty. Identify platform technology independently**, preferring
 the commerce platform over its underlying CMS. Unknown platform remains absent.
 

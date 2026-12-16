@@ -449,7 +449,7 @@ mod tests {
     use notification_core::notification_id::NotificationId;
     use notification_core::{
         external_email::{
-            ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent,
+            ContentNoticeEmailTarget, ContentNoticeReceipt, ExternalEmailContent,
             ExternalEmailRecipient,
         },
         external_email_message_id::ExternalEmailMessageId,
@@ -876,7 +876,7 @@ mod tests {
                 received_at: time::OffsetDateTime::UNIX_EPOCH,
                 provider_name: ListingSourceName::try_from("Antik Shop")
                     .unwrap_or_else(|error| panic!("invalid test provider name: {error}")),
-                target: ContentNoticeReceiptTarget::ListingSource,
+                target: ContentNoticeEmailTarget::ListingSource,
                 reason_category: content_notice_core::reason_category::ReasonCategory::Other,
             }),
         })

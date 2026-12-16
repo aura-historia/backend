@@ -4,6 +4,39 @@ Owner: Spain (ES) continuous discovery goal, started 2026-11-01. Research and AP
 
 [Ledger](dealers.jsonl) records evidence and API mutation journals. The [index](index.tsv) shows current decisions, the [frontier](frontier.jsonl) holds queued leads and component follow-ups, [searches](searches.jsonl) records sample yields, and [verification](verification.json) records live readbacks. Follow the [discovery skill](../../../../.agents/skills/discover-antique-dealers/SKILL.md).
 
+## 2026-12-16 continuation
+
+Spain has **222 verified listing sources across 221 Parties**, with **261 locations**, **177 inspected logos**, **178 identified platforms** and **135 delivery profiles**. The ledger records **1,060 exclusions** and **198 deferrals**. The public map counts **207 monitored dealers**. The continuation used **USD 0** in paid data, with **USD 1.12** recorded cumulatively.
+
+| Round | Leads | Known eligible | New eligible | Ineligible | Unresolved | Live ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Regional vintage design, textiles, old masters, timepieces, photography and collectibles | 61 | 11 | 2 | 32 | 16 | 243 |
+| Mid-century furniture and previously deferred catalogues | 22 | 3 | 1 | 7 | 11 | 243 |
+
+The live estimate rose from **242 to 243 eligible dealers**, with a working range of **230–265**. Onboarded coverage is **91.4%**. The 83-lead sample found three additional dealers. Many unresolved shops need current item-level stock, firmer dating or the contracting seller. The strongest next checks are tracked in the frontier. [Local furniture directory](https://clavelocal.com/actividades/tiendas-de-barrio/tiendas-de-muebles-antiguos) · [Search samples](searches.jsonl) · [Frontier](frontier.jsonl)
+
+- **N41 Vintage** has a geocoded showroom and workshop in Getxo, postcode 48991. Its sales terms identify a separate correspondence unit in the same building. The terms confirm carrier delivery and variable charges. Destination, dispatch and collection details remain unknown. [Catalogue](https://n41vintage.com/) · [Terms](https://n41vintage.com/terminos-y-condiciones/)
+- **Montbaron Gallery** has a geocoded Madrid showroom at postcode 28005 and a separate geocoded registered address at 28013. The live profile records worldwide specialist freight with packing, Spanish checkout pricing and the merchant's published estimated delivery bands. The origin and pickup remain unknown. A conservative catalogue count identified 305 pre-1970 pieces in 596 current stock records. [Catalogue](https://montbaron.org/catalogo/) · [Delivery terms](https://montbaron.org/politica-de-envios/)
+- **Rewind Muebles** has a geocoded appointment showroom in Burjassot, postcode 46100. Its native catalogue identifies nine positive-priced in-stock and purchasable pieces. Individual product pages were intermittently throttled. Full indexed product pages and the successful native catalogue reads substantiate the offers. Delivery destinations, fees and pickup remain unverified. [Catalogue](https://rewindmuebles.com/productos/) · [Showroom](https://rewindmuebles.com/contacto/)
+
+The continuation added 21 domain exclusions and 19 deferrals, and updated the earlier Lo Que al Cine Te Llevo deferral with its newly inspectable catalogue. The two marketplace-only seller profiles are recorded in the frontier under their merchant names. All three new sources have empty ingestion configuration.
+
+## 2026-12-16 checkpoint
+
+Spain has **219 verified listing sources across 218 Parties**, with **256 locations**, **174 inspected logos**, **175 identified platforms** and **134 delivery profiles**. The ledger records **1,039 exclusions** and **179 deferrals**. The public map counts **207 monitored dealers**. Twelve onboarded sources had empty ingestion at readback. The latest two rounds cost **USD 0** in paid data, with **USD 1.12** recorded cumulatively.
+
+| Round | Leads | Known eligible | New eligible | Ineligible | Unresolved | Live ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Antique textiles, jewellery and numismatic specialists | 13 | 4 | 1 | 2 | 6 | 242 |
+| Historical coins, musical instruments, devotional art and paper collectibles | 39 | 17 | 1 | 14 | 7 | 242 |
+
+The live estimate remains **242 eligible dealers**, with a working range of **230–265**. Onboarded coverage is **90.5%**. Each round returned one new eligible dealer. Most remaining leads in these pools already have a ledger disposition or require evidence of the contracting operator, the current availability of antique stock or the pre-1970 majority. Repeated convenience samples measure search yield. They leave room for dealers with limited public visibility. [AENP members](https://aenp.org/asociados/) · [ANE professional members](https://numisane.org/la-asociacion/profesionales-asociados/)
+
+- **Espinar Antique** sells original Manila shawls through its own branded Wix catalogue. The shop address in Villamanrique de la Condesa, Sevilla, resolved to Andalucía and postcode 41850. The geocoder accepted the address without a premises-level point. The delivery profile records supported courier destinations and checkout-calculated postage. Ambiguous foreign coverage, dispatch and collection remain open. [Catalogue](https://www.angeles-espinar.com/espinar-antique) · [Contact](https://www.angeles-espinar.com/contacto) · [Delivery terms](https://www.angeles-espinar.com/envios-y-devoluciones)
+- **Numistasacol** had 463 ancient-coin listings among 707 in-stock products. TASACOL SL's registered address in Las Rozas de Madrid has postcode 28231 and a verified address point. The address has a registered role. First-party dispatch and collection sites remain unknown. The delivery profile records Spain's EUR 6 standard rate, the advertised international rate bands and dispatch within three business days of payment. International rate zones retain the merchant's stated geographic labels. [Catalogue](https://numistasacol.com/tienda/) · [Legal notice](https://numistasacol.com/aviso-legal/) · [Delivery terms](https://numistasacol.com/envios-monedas/)
+
+Seven new exclusions and ten new deferrals are recorded. Numismática Paz is scheduled for a January opening recheck. NumisSur and Carteles de Toros need contracting operator evidence. Casa Sors needs explicit confirmation of which museum instruments are on sale, and MasArte21 needs dating evidence for its active retail stock. Antigüedades Murcia's sampled own listings again showed out of stock. [Frontier](frontier.jsonl)
+
 ## 2026-12-15 checkpoint
 
 The ledger holds **217 listing sources across 216 Parties**, with **254 locations**, **172 inspected logos**, **173 identified platforms** and **132 delivery profiles**. It records **1,032 exclusions** and **169 deferrals**. The ten sources added across the 15 December rounds had empty ingestion at readback. The live public map counted 207 monitored sources. Paid discovery spend for these rounds was **USD 0**, with **USD 1.12** recorded cumulatively.

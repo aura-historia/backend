@@ -122,11 +122,11 @@ pub(super) fn delete(error: DeleteOwnedSearchFilterError) -> OperationError {
 pub(super) fn matches(error: ListSearchFilterMatchesError) -> OperationError {
     use ListSearchFilterMatchesError::{
         ActorMayNotManageSearchFilter, AuthenticatedActorRequired, BeginPricingTransactionFailed,
-        CommitPricingTransactionFailed, CurrentPricingFxSnapshotMissing,
-        MatchedProductListingMissing, PricingFxSnapshotInvalid, PricingFxSnapshotUnavailable,
-        ProductListingDetailsInvalid, ProductListingDetailsReadFailed,
-        ProductListingPriceConversionFailed, SaleFxSnapshotMismatch, SalePricingFxSnapshotMissing,
-        SearchFilterMatchReadFailed, SearchFilterNotFound, Shipping,
+        CommitPricingTransactionFailed, CurrentPricingFxSnapshotMissing, PricingFxSnapshotInvalid,
+        PricingFxSnapshotUnavailable, ProductListingDetailsInvalid,
+        ProductListingDetailsReadFailed, ProductListingPriceConversionFailed,
+        SaleFxSnapshotMismatch, SalePricingFxSnapshotMissing, SearchFilterMatchReadFailed,
+        SearchFilterNotFound, Shipping,
     };
     match error {
         Shipping(error) => crate::shipping_error::shipping(error),
@@ -135,7 +135,6 @@ pub(super) fn matches(error: ListSearchFilterMatchesError) -> OperationError {
             OperationError::NotFound("Saved search not found: check the userSearchFilterId.")
         }
         error @ (ProductListingDetailsInvalid { .. }
-        | MatchedProductListingMissing { .. }
         | PricingFxSnapshotInvalid { .. }
         | SaleFxSnapshotMismatch { .. }
         | ProductListingPriceConversionFailed { .. }) => OperationError::Internal(box_error(error)),

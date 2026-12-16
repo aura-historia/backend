@@ -4,7 +4,8 @@
 use crate::template_mapping::{EmailLanguage, EmailTemplateType, FrontendLinks};
 use content_notice_core::reason_category::ReasonCategory;
 use notification_core::external_email::{
-    ContentNoticeReceipt, ContentNoticeReceiptTarget, ExternalEmailContent, NewsletterConfirmation,
+    ContentNoticeDecisionEmail, ContentNoticeEmailTarget, ContentNoticeReceipt,
+    ContentNoticeRejectionEmail, ExternalEmailContent, NewsletterConfirmation,
 };
 use notification_service::ports::notification_delivery_repository::ExternalEmailDeliverySource;
 use serde_json::{Value, json};
@@ -16,6 +17,8 @@ use user_core::newsletter_confirmation::{
 pub(crate) const fn external_template_type(content: &ExternalEmailContent) -> EmailTemplateType {
     match content {
         ExternalEmailContent::ContentNoticeReceipt(_) => EmailTemplateType::ContentNoticeReceipt,
+        ExternalEmailContent::ContentNoticeApproved(_) => EmailTemplateType::ContentNoticeApproved,
+        ExternalEmailContent::ContentNoticeRejected(_) => EmailTemplateType::ContentNoticeRejected,
         ExternalEmailContent::NewsletterConfirmation(_) => {
             EmailTemplateType::NewsletterConfirmation
         }
@@ -40,6 +43,12 @@ pub(crate) fn external_template_data(
         ExternalEmailContent::ContentNoticeReceipt(receipt) => {
             content_notice_receipt_data(receipt, language)
         }
+        ExternalEmailContent::ContentNoticeApproved(email) => {
+            content_notice_decision_data(email, language)
+        }
+        ExternalEmailContent::ContentNoticeRejected(email) => {
+            content_notice_rejection_data(email, language)
+        }
         ExternalEmailContent::NewsletterConfirmation(confirmation) => {
             newsletter_confirmation_data(confirmation, links, token_key)
         }
@@ -63,15 +72,10 @@ fn newsletter_confirmation_data(
 /// Receipt email). `listing_target` tells a notice about one listing from one about the whole
 /// provider; `listing_title` is empty when there is no listing title to name.
 fn content_notice_receipt_data(receipt: &ContentNoticeReceipt, language: EmailLanguage) -> Value {
-    let (listing_target, listing_title) = match &receipt.target {
-        ContentNoticeReceiptTarget::ListingSource => (false, ""),
-        ContentNoticeReceiptTarget::ProductListing { title } => {
-            (true, title.as_ref().map_or("", |title| title.as_str()))
-        }
-    };
+    let (listing_target, listing_title) = target_data(&receipt.target);
     json!({
         "reference": receipt.content_notice_id.to_string(),
-        "received_at": received_at_text(receipt.received_at, language),
+        "received_at": utc_time_text(receipt.received_at, language),
         "provider_name": receipt.provider_name.as_ref(),
         "listing_target": listing_target,
         "listing_title": listing_title,
@@ -79,10 +83,48 @@ fn content_notice_receipt_data(receipt: &ContentNoticeReceipt, language: EmailLa
     })
 }
 
-/// The receipt time in UTC, written the way the email language writes dates and labelled
-/// `UTC`, because the recipient's time zone is unknown.
-fn received_at_text(received_at: OffsetDateTime, language: EmailLanguage) -> String {
-    let utc = received_at.to_offset(UtcOffset::UTC);
+/// A decision email carries the same data from Aura Historia's side as the receipt, with the
+/// decision time in place of the receipt time (`docs/content-notices.md`, Decision email).
+fn content_notice_decision_data(
+    email: &ContentNoticeDecisionEmail,
+    language: EmailLanguage,
+) -> Value {
+    let (listing_target, listing_title) = target_data(&email.target);
+    json!({
+        "reference": email.content_notice_id.to_string(),
+        "decided_at": utc_time_text(email.decided_at, language),
+        "provider_name": email.provider_name.as_ref(),
+        "listing_target": listing_target,
+        "listing_title": listing_title,
+    })
+}
+
+/// The rejection adds the administrator's reason, which the template escapes like every other
+/// value.
+fn content_notice_rejection_data(
+    email: &ContentNoticeRejectionEmail,
+    language: EmailLanguage,
+) -> Value {
+    let mut data = content_notice_decision_data(&email.decision, language);
+    data["rejection_reason"] = json!(email.rejection_reason.as_str());
+    data
+}
+
+/// Whether the notice is about one listing rather than the whole provider, and that listing's
+/// title, empty when there is none to name.
+fn target_data(target: &ContentNoticeEmailTarget) -> (bool, &str) {
+    match target {
+        ContentNoticeEmailTarget::ListingSource => (false, ""),
+        ContentNoticeEmailTarget::ProductListing { title } => {
+            (true, title.as_ref().map_or("", |title| title.as_str()))
+        }
+    }
+}
+
+/// A time in UTC, written the way the email language writes dates and labelled `UTC`, because
+/// the recipient's time zone is unknown.
+fn utc_time_text(time: OffsetDateTime, language: EmailLanguage) -> String {
+    let utc = time.to_offset(UtcOffset::UTC);
     let day = utc.day();
     let month = month_name(utc.month(), language);
     let year = utc.year();
@@ -249,7 +291,7 @@ mod tests {
         }
     }
 
-    fn receipt(target: ContentNoticeReceiptTarget) -> ContentNoticeReceipt {
+    fn receipt(target: ContentNoticeEmailTarget) -> ContentNoticeReceipt {
         ContentNoticeReceipt {
             content_notice_id: ContentNoticeId::new(),
             received_at: datetime!(2026-11-14 13:05:59 +01:00),
@@ -260,8 +302,8 @@ mod tests {
         }
     }
 
-    fn listing(title: Option<&str>) -> ContentNoticeReceiptTarget {
-        ContentNoticeReceiptTarget::ProductListing {
+    fn listing(title: Option<&str>) -> ContentNoticeEmailTarget {
+        ContentNoticeEmailTarget::ProductListing {
             title: title.map(|title| {
                 ProductListingTitleSnapshot::try_from(title)
                     .unwrap_or_else(|error| panic!("invalid test title: {error}"))
@@ -285,7 +327,7 @@ mod tests {
         let source = source(
             language,
             ExternalEmailContent::ContentNoticeReceipt(receipt(
-                ContentNoticeReceiptTarget::ListingSource,
+                ContentNoticeEmailTarget::ListingSource,
             )),
         );
 
@@ -325,6 +367,75 @@ mod tests {
         );
     }
 
+    fn decision(target: ContentNoticeEmailTarget) -> ContentNoticeDecisionEmail {
+        ContentNoticeDecisionEmail {
+            content_notice_id: ContentNoticeId::new(),
+            decided_at: datetime!(2026-12-16 10:15:00 +01:00),
+            provider_name: ListingSourceName::try_from("Antik Shop")
+                .unwrap_or_else(|error| panic!("invalid test name: {error}")),
+            target,
+        }
+    }
+
+    #[test]
+    fn should_give_an_approval_only_its_reference_decision_time_target_and_home_link() {
+        let email = decision(listing(Some("Jugendstil-Vase")));
+        let reference = email.content_notice_id.to_string();
+        let source = source(
+            Language::Fr,
+            ExternalEmailContent::ContentNoticeApproved(email),
+        );
+
+        assert_eq!(
+            json!({
+                "reference": reference,
+                "decided_at": "16 décembre 2026 à 09:15 UTC",
+                "provider_name": "Antik Shop",
+                "listing_target": true,
+                "listing_title": "Jugendstil-Vase",
+                "home_url": "https://stage.aura-historia.com/fr?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-approved",
+            }),
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
+        );
+        assert_eq!(
+            "content-notice/approved/fr.html",
+            template_path(external_template_type(&source.content), EmailLanguage::Fr)
+        );
+    }
+
+    #[test]
+    fn should_add_the_admin_reason_to_the_data_of_a_rejection() {
+        let email = decision(ContentNoticeEmailTarget::ListingSource);
+        let reference = email.content_notice_id.to_string();
+        let source = source(
+            Language::En,
+            ExternalEmailContent::ContentNoticeRejected(ContentNoticeRejectionEmail {
+                decision: email,
+                rejection_reason: content_notice_core::rejection_reason::RejectionReason::try_from(
+                    "The listing is lawful.\nIt stays.",
+                )
+                .unwrap_or_else(|error| panic!("invalid test reason: {error}")),
+            }),
+        );
+
+        assert_eq!(
+            json!({
+                "reference": reference,
+                "decided_at": "16 December 2026 at 09:15 UTC",
+                "provider_name": "Antik Shop",
+                "listing_target": false,
+                "listing_title": "",
+                "rejection_reason": "The listing is lawful.\nIt stays.",
+                "home_url": "https://stage.aura-historia.com/en?utm_source=transactional&utm_medium=email&utm_campaign=content-notice-rejected",
+            }),
+            external_template_data(&source, STAGE_ORIGIN, &token_key())
+        );
+        assert_eq!(
+            "content-notice/rejected/en.html",
+            template_path(external_template_type(&source.content), EmailLanguage::En)
+        );
+    }
+
     #[test]
     fn should_give_a_newsletter_confirmation_only_its_derived_link_and_home_link() {
         let confirmation_id = NewsletterConfirmationId::new();
@@ -353,10 +464,10 @@ mod tests {
     }
 
     #[rstest]
-    #[case(ContentNoticeReceiptTarget::ListingSource, false)]
+    #[case(ContentNoticeEmailTarget::ListingSource, false)]
     #[case(listing(None), true)]
     fn should_tell_provider_receipts_from_untitled_listing_receipts(
-        #[case] target: ContentNoticeReceiptTarget,
+        #[case] target: ContentNoticeEmailTarget,
         #[case] listing_target: bool,
     ) {
         let source = source(
@@ -376,13 +487,13 @@ mod tests {
     #[case(EmailLanguage::Fr, "1er janvier 2027 à 00:00 UTC")]
     #[case(EmailLanguage::Es, "1 de enero de 2027 a las 00:00 UTC")]
     #[case(EmailLanguage::It, "1º gennaio 2027 alle 00:00 UTC")]
-    fn should_write_the_receipt_time_in_utc_for_the_email_language(
+    fn should_write_a_time_in_utc_for_the_email_language(
         #[case] language: EmailLanguage,
         #[case] expected: &str,
     ) {
         assert_eq!(
             expected,
-            received_at_text(datetime!(2026-12-31 19:00:30 -05:00), language)
+            utc_time_text(datetime!(2026-12-31 19:00:30 -05:00), language)
         );
     }
 

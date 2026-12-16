@@ -66,7 +66,7 @@ impl ProductListingHistoryReader for SqlxProductListingHistoryReader<'_> {
         let product_listing_id = match lookup {
             ProductListingHistoryLookup::ById(product_listing_id) => {
                 sqlx::query_scalar::<_, uuid::Uuid>(
-                    "SELECT product_listing_id FROM product_listings WHERE product_listing_id = $1",
+                    "SELECT product_listing_id FROM product_listings WHERE product_listing_id = $1 AND taken_down_at IS NULL",
                 )
                 .bind(product_listing_id.as_uuid())
                 .fetch_optional(&mut *self.connection)
@@ -74,7 +74,7 @@ impl ProductListingHistoryReader for SqlxProductListingHistoryReader<'_> {
             }
             ProductListingHistoryLookup::ByTitleSlug(product_listing_title_slug_id) => {
                 sqlx::query_scalar::<_, uuid::Uuid>(
-                    "SELECT product_listing_id FROM product_listings WHERE product_listing_title_slug_id = $1",
+                    "SELECT product_listing_id FROM product_listings WHERE product_listing_title_slug_id = $1 AND taken_down_at IS NULL",
                 )
                 .bind(product_listing_title_slug_id.as_ref())
                 .fetch_optional(&mut *self.connection)
@@ -339,6 +339,43 @@ mod tests {
                     ),
                 },
             ]
+        );
+    }
+
+    #[test]
+    fn should_present_title_change_with_equal_values_when_stored_texts_differ_only_by_typography() {
+        let payload = product_listing_event_codec::decode("PRODUCT_LISTING_CHANGED", 1, &json!({
+            "title":{"previous":{"text":"𝐕𝐚𝐬𝐞","language":"de"},"current":{"text":"Vase","language":"de"}}
+        })).unwrap();
+        let ProductListingHistoryEntryKind::Changed(changes) = history_kind(payload).unwrap()
+        else {
+            panic!("changed history")
+        };
+        let title = Some(Localized::new(Language::De, Title::from("Vase")));
+        assert_eq!(
+            changes.as_slice(),
+            &[ProductListingHistoryChange::TitleChanged {
+                previous: title.clone(),
+                current: title,
+            }]
+        );
+    }
+
+    #[test]
+    fn should_present_title_side_without_text_as_absent() {
+        let payload = product_listing_event_codec::decode("PRODUCT_LISTING_CHANGED", 1, &json!({
+            "title":{"previous":{"text":"🌿","language":"de"},"current":{"text":"Vase","language":"de"}}
+        })).unwrap();
+        let ProductListingHistoryEntryKind::Changed(changes) = history_kind(payload).unwrap()
+        else {
+            panic!("changed history")
+        };
+        assert_eq!(
+            changes.as_slice(),
+            &[ProductListingHistoryChange::TitleChanged {
+                previous: None,
+                current: Some(Localized::new(Language::De, Title::from("Vase"))),
+            }]
         );
     }
 }
