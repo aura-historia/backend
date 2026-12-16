@@ -152,4 +152,58 @@ pub(crate) mod tests {
 
         assert_eq!(HashSet::from([active]), partners);
     }
+
+    /// Seeds a listing of the source in the state a takedown leaves it, and returns its ID.
+    pub(crate) async fn seed_taken_down_listing(
+        pool: &sqlx::PgPool,
+        listing_source_id: ListingSourceId,
+    ) -> uuid::Uuid {
+        let product_listing_id = uuid::Uuid::now_v7();
+        let event_id = uuid::Uuid::now_v7();
+        let source_listing_id = format!("taken-down-{}", product_listing_id.simple());
+        // The listing and its discovery event reference each other through deferred keys.
+        let mut transaction = pool
+            .begin()
+            .await
+            .unwrap_or_else(|error| panic!("begin seed: {error}"));
+        sqlx::query("INSERT INTO product_listing_events (event_id, product_listing_id, event_type, event_group, event_type_schema_version, payload, event_time) VALUES ($1, $2, 'PRODUCT_LISTING_DISCOVERED', 'DOMAIN', 1, $3, now())")
+            .bind(event_id)
+            .bind(product_listing_id)
+            .bind(serde_json::json!({
+                "listingSourceId": listing_source_id.into_uuid(),
+                "sourceListingId": source_listing_id,
+                "title": null,
+                "description": null,
+                "pricing": { "price": null, "priceEstimateMin": null, "priceEstimateMax": null },
+                "availability": null,
+                "url": "https://source.example/taken-down",
+                "imageCount": 0,
+                "auction": null
+            }))
+            .execute(&mut *transaction)
+            .await
+            .unwrap_or_else(|error| panic!("seed discovery event: {error}"));
+        sqlx::query("INSERT INTO product_listings (product_listing_id, product_listing_title_slug_id, current_event_id, content_source_event_id, embedding_source_event_id, listing_source_id, source_listing_id, lifecycle, url, takedown_reason, taken_down_at, taken_down_by) VALUES ($1, $2, $3, $3, $3, $4, $5, 'WITHDRAWN', 'https://source.example/taken-down', 'ADMIN', now(), gen_random_uuid())")
+            .bind(product_listing_id)
+            .bind(format!("taken-down-{}", &product_listing_id.simple().to_string()[26..]))
+            .bind(event_id)
+            .bind(listing_source_id.into_uuid())
+            .bind(source_listing_id)
+            .execute(&mut *transaction)
+            .await
+            .unwrap_or_else(|error| panic!("seed taken-down listing: {error}"));
+        transaction
+            .commit()
+            .await
+            .unwrap_or_else(|error| panic!("commit seed: {error}"));
+        product_listing_id
+    }
+
+    pub(crate) async fn lift_takedown(pool: &sqlx::PgPool, product_listing_id: uuid::Uuid) {
+        sqlx::query("UPDATE product_listings SET lifecycle = 'ACTIVE', takedown_reason = NULL, taken_down_at = NULL, taken_down_by = NULL WHERE product_listing_id = $1")
+            .bind(product_listing_id)
+            .execute(pool)
+            .await
+            .unwrap_or_else(|error| panic!("lift takedown: {error}"));
+    }
 }

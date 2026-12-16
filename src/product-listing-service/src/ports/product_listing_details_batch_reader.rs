@@ -30,6 +30,7 @@ pub enum ProductListingDetailsBatchReadError {
 
 #[async_trait::async_trait]
 pub trait ProductListingDetailsBatchReader: Send + Sync {
+    /// The details keyed by listing ID; a listing that does not exist or is taken down is absent.
     async fn find_for_user(
         &self,
         request: &ProductListingDetailsBatchReadRequest,

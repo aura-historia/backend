@@ -310,12 +310,14 @@ fn source_id_from_row(
     }
 }
 
+/// A notification of a taken-down listing is hidden with the listing
+/// (docs/product-listing.md#takedown), so its pending delivery finds no source and is not sent.
 async fn load_notification_source(
     connection: &mut PgConnection,
     notification_delivery_id: NotificationDeliveryId,
 ) -> Result<Option<NotificationDeliverySource>, NotificationDeliveryError> {
     let row = sqlx::query_as::<_, DeliverySourceRow>(
-        "SELECT d.notification_delivery_id, d.channel, d.target_key, u.language, u.show_unassessed_or_sensitive_content, n.notification_id, n.user_id, n.kind, n.origin_event_id, n.product_listing_id, n.user_search_filter_id, n.partnership_application_id, n.payload_version, n.payload, n.seen, n.created, n.updated FROM notification_deliveries d JOIN notifications n ON n.notification_id = d.notification_id JOIN users u ON u.user_id = n.user_id WHERE d.notification_delivery_id = $1",
+        "SELECT d.notification_delivery_id, d.channel, d.target_key, u.language, u.show_unassessed_or_sensitive_content, n.notification_id, n.user_id, n.kind, n.origin_event_id, n.product_listing_id, n.user_search_filter_id, n.partnership_application_id, n.payload_version, n.payload, n.seen, n.created, n.updated FROM notification_deliveries d JOIN notifications n ON n.notification_id = d.notification_id JOIN users u ON u.user_id = n.user_id WHERE d.notification_delivery_id = $1 AND NOT EXISTS (SELECT 1 FROM product_listings taken_down WHERE taken_down.product_listing_id = n.product_listing_id AND taken_down.taken_down_at IS NOT NULL)",
     )
     .bind(notification_delivery_id.into_uuid())
     .fetch_optional(&mut *connection)
@@ -618,6 +620,61 @@ mod tests {
         assert_eq!(
             std::collections::HashSet::from([partner]),
             source.partner_listing_source_ids
+        );
+    }
+
+    #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+    async fn should_load_no_source_for_a_notification_of_a_taken_down_listing() {
+        let pool = get_postgres_client().await;
+        let source = crate::listing_source_partners::tests::seed_listing_source(&pool, None).await;
+        let taken_down =
+            crate::listing_source_partners::tests::seed_taken_down_listing(&pool, source).await;
+        let user_id = Uuid::now_v7();
+        let notification_id = Uuid::now_v7();
+        let delivery_id = NotificationDeliveryId::new();
+        sqlx::query(
+            "INSERT INTO users (user_id, email, tier, role) VALUES ($1, $2, 'FREE', 'USER')",
+        )
+        .bind(user_id)
+        .bind(format!("{user_id}@example.test"))
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed user: {error}"));
+        sqlx::query("INSERT INTO notifications (notification_id, user_id, kind, origin_event_id, product_listing_id, payload_version, payload) VALUES ($1, $2, 'WATCHLIST_PRICE_CHANGED', $3, $4, 1, $5)")
+            .bind(notification_id).bind(user_id).bind(Uuid::now_v7()).bind(taken_down)
+            .bind(serde_json::json!({
+                "type": "WATCHLIST",
+                "snapshot": {
+                    "listing_source_id": source.into_uuid().to_string(),
+                    "source_listing_id": "source-product",
+                    "listing_source_slug_id": "test-source",
+                    "product_listing_title_slug_id": "test-product-a1b2c3",
+                    "listing_source_name": "Snapshot Source",
+                    "title": null,
+                    "image": null,
+                    "url": "https://source.example/product",
+                    "view_url": "https://source.example/product?view=1"
+                },
+                "change": { "type": "PRICE_CHANGE", "old_price": null, "new_price": null }
+            }))
+            .execute(&pool).await
+            .unwrap_or_else(|error| panic!("seed notification: {error}"));
+        sqlx::query("INSERT INTO notification_deliveries (notification_delivery_id, notification_id, channel, target_key) VALUES ($1, $2, 'EMAIL', 'PRIMARY')")
+            .bind(delivery_id.into_uuid()).bind(notification_id).execute(&pool).await
+            .unwrap_or_else(|error| panic!("seed delivery: {error}"));
+        let now = OffsetDateTime::now_utc();
+
+        let outcome = SqlxNotificationDeliveryRepository::new(pool)
+            .claim_and_load_source(delivery_id, now, now + Duration::minutes(5), Uuid::now_v7())
+            .await
+            .unwrap_or_else(|error| panic!("claim delivery: {error}"));
+
+        let ClaimNotificationDeliveryOutcome::Claimed { source, .. } = outcome else {
+            panic!("expected a claimed delivery");
+        };
+        assert!(
+            source.is_none(),
+            "a taken-down listing's notification was loaded"
         );
     }
 

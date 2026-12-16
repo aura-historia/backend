@@ -41,7 +41,7 @@ pub(super) struct CrawlerPools {
 impl CrawlerPools {
     /// Adds the review console's pool to `crawl`: the same database and pool settings, at most
     /// [`REVIEW_DB_MAX_CONNECTIONS`] connections, each opened on first use, with JIT compilation
-    /// off. The console's reads aggregate every URL once and run in about a second; their
+    /// off. The console's reads that aggregate every URL once run for seconds; their
     /// estimated cost sits near Postgres's JIT thresholds, past which compiling the plan took
     /// longer than the query (docs/crawler/operations.md, review service).
     pub(super) fn beside(crawl: PgPool) -> Self {

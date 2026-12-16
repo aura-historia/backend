@@ -19,7 +19,7 @@ use crate::review::page_coverage::{IncompleteCoverage, ReviewPageCoverage};
 use crate::review::readers::{
     ConsoleOverviewReader, HeldRemovalReader, ListingSourceDetailReader,
     ListingSourceOverviewReader, QualificationQueueReader, ReviewQueueReader, SourceEventReader,
-    SourceProductUrlReader, persisted_row_failure,
+    SourceProductUrlReader, URL_TOTALS_MAX_AGE, persisted_row_failure,
 };
 use crate::review::repository::{Approval, CrawlerReviewRepository, ReviewRepositoryError};
 use crate::scraper::css_selector::rule::ExtractionRule;
@@ -109,7 +109,8 @@ impl ReviewServer {
         html_fetcher: Arc<dyn HtmlFetcher>,
     ) -> Self {
         let review_queue = ReviewQueueReader::of(&repository);
-        let listing_sources = ListingSourceOverviewReader::new(repository.pool().clone());
+        let listing_sources = ListingSourceOverviewReader::new(repository.pool().clone())
+            .with_stored_url_totals(URL_TOTALS_MAX_AGE);
         Self {
             listing_source_details: ListingSourceDetailReader::new(listing_sources.clone()),
             overview: ConsoleOverviewReader::new(&repository, listing_sources.clone()),

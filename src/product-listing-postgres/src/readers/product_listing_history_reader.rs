@@ -66,7 +66,7 @@ impl ProductListingHistoryReader for SqlxProductListingHistoryReader<'_> {
         let product_listing_id = match lookup {
             ProductListingHistoryLookup::ById(product_listing_id) => {
                 sqlx::query_scalar::<_, uuid::Uuid>(
-                    "SELECT product_listing_id FROM product_listings WHERE product_listing_id = $1",
+                    "SELECT product_listing_id FROM product_listings WHERE product_listing_id = $1 AND taken_down_at IS NULL",
                 )
                 .bind(product_listing_id.as_uuid())
                 .fetch_optional(&mut *self.connection)
@@ -74,7 +74,7 @@ impl ProductListingHistoryReader for SqlxProductListingHistoryReader<'_> {
             }
             ProductListingHistoryLookup::ByTitleSlug(product_listing_title_slug_id) => {
                 sqlx::query_scalar::<_, uuid::Uuid>(
-                    "SELECT product_listing_id FROM product_listings WHERE product_listing_title_slug_id = $1",
+                    "SELECT product_listing_id FROM product_listings WHERE product_listing_title_slug_id = $1 AND taken_down_at IS NULL",
                 )
                 .bind(product_listing_title_slug_id.as_ref())
                 .fetch_optional(&mut *self.connection)

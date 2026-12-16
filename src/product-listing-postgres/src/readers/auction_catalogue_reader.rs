@@ -61,7 +61,7 @@ impl AuctionCatalogueReader for SqlxAuctionCatalogueReader<'_> {
         let user_id = request.user_id.map(|id| id.into_uuid());
 
         let mut select = product_details_select(DEFAULT_NOTIFICATION_STATES);
-        select.push_str(" WHERE p.auction_id = $4 AND p.lifecycle = 'ACTIVE'");
+        select.push_str(" AND p.auction_id = $4 AND p.lifecycle = 'ACTIVE'");
         let rows = match request.cursor.search_after {
             None => {
                 select.push_str(

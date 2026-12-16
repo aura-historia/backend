@@ -2667,3 +2667,111 @@ async fn should_block_on_failing_pages_once_they_are_half_of_the_pages_tried() {
          does beside a page not tried yet"
     );
 }
+
+/// Product URLs of `listing_source_id` in every condition the URL totals count.
+async fn insert_urls_of_every_condition(pool: &PgPool, listing_source_id: ListingSourceId) {
+    for (path, set) in [
+        ("/scraped", "last_scraped = NOW() - INTERVAL '10 minutes'"),
+        ("/stale", "last_scraped = NOW() - INTERVAL '2 days'"),
+        ("/overdue", "last_scraped = NOW() - INTERVAL '5 days'"),
+        (
+            "/held",
+            "last_scraped = NOW() - INTERVAL '1 day', last_error_kind = 'MassRemovalHeld'",
+        ),
+        (
+            "/conflict",
+            "last_error_kind = 'SourceListingIdConflict', identity_conflict_streak = 2, \
+             identity_conflict_since = NOW() - INTERVAL '3 hours', identity_conflict_last = NOW()",
+        ),
+        (
+            "/failing",
+            "last_error_kind = 'HttpError', failure_count = 2",
+        ),
+        ("/waiting", "last_error_kind = 'PendingSchemaReview'"),
+        (
+            "/changed",
+            "page_identity_changed_at = NOW() - INTERVAL '1 day'",
+        ),
+        ("/old", "created = NOW() - INTERVAL '3 days'"),
+    ] {
+        sqlx::query(
+            "INSERT INTO listing_source_urls
+             (listing_source_id, url, url_class, raw_source_record_key)
+             VALUES ($1, $2, 'product', $2)",
+        )
+        .bind(listing_source_id.as_uuid())
+        .bind(format!("https://{listing_source_id}.example.com{path}"))
+        .execute(pool)
+        .await
+        .unwrap();
+        sqlx::query(sqlx::AssertSqlSafe(format!(
+            "UPDATE listing_source_urls SET {set} WHERE listing_source_id = $1 AND url = $2"
+        )))
+        .bind(listing_source_id.as_uuid())
+        .bind(format!("https://{listing_source_id}.example.com{path}"))
+        .execute(pool)
+        .await
+        .unwrap();
+    }
+}
+
+async fn product_urls(reader: &ListingSourceOverviewReader, id: ListingSourceId) -> i64 {
+    reader
+        .list_listing_sources(&ListingSourceQuery::default())
+        .await
+        .unwrap()
+        .items
+        .iter()
+        .find(|source| source.listing_source_id == id)
+        .map_or(0, |source| source.product_urls)
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_read_the_same_overview_from_stored_url_totals_as_from_live_ones() {
+    let pool = get_postgres_client().await;
+    let crawled = source(&pool, "Crawled", "crawled.example.com", true).await;
+    let disabled = source(&pool, "Disabled", "disabled.example.com", false).await;
+    source(&pool, "Empty", "empty.example.com", true).await;
+    insert_urls_of_every_condition(&pool, crawled).await;
+    insert_urls_of_every_condition(&pool, disabled).await;
+    let live = ListingSourceOverviewReader::new(pool.clone());
+    let stored = ListingSourceOverviewReader::new(pool.clone())
+        .with_stored_url_totals(std::time::Duration::ZERO);
+    let query = ListingSourceQuery::default();
+
+    let stored_list = stored.list_listing_sources(&query).await.unwrap();
+    let stored_metrics = stored.source_metrics().await.unwrap();
+
+    let live_list = live.list_listing_sources(&query).await.unwrap();
+    assert_eq!(
+        serde_json::to_value(&stored_list.items).unwrap(),
+        serde_json::to_value(&live_list.items).unwrap()
+    );
+    assert_eq!(stored_list.total, live_list.total);
+    assert_eq!(stored_metrics, live.source_metrics().await.unwrap());
+    assert_eq!(product_urls(&stored, crawled).await, 9);
+}
+
+#[aura_integration_test(services = [POSTGRES], isolated = true)]
+async fn should_keep_stored_url_totals_until_they_are_older_than_their_maximum_age() {
+    let pool = get_postgres_client().await;
+    let listing_source_id = source(&pool, "Crawled", "crawled.example.com", true).await;
+    insert_product_url(&pool, listing_source_id, "/a", ("HttpError", None, 1, None)).await;
+    let stored = ListingSourceOverviewReader::new(pool.clone())
+        .with_stored_url_totals(std::time::Duration::from_secs(3600));
+    assert_eq!(product_urls(&stored, listing_source_id).await, 1);
+
+    insert_product_url(&pool, listing_source_id, "/b", ("HttpError", None, 1, None)).await;
+
+    assert_eq!(product_urls(&stored, listing_source_id).await, 1);
+    let own_page = stored
+        .find_listing_source(listing_source_id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(own_page.product_urls, 2);
+    let rebuilt = ListingSourceOverviewReader::new(pool.clone())
+        .with_stored_url_totals(std::time::Duration::ZERO);
+    assert_eq!(product_urls(&rebuilt, listing_source_id).await, 2);
+    assert_eq!(product_urls(&stored, listing_source_id).await, 2);
+}

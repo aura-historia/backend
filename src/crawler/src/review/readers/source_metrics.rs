@@ -3,7 +3,8 @@
 //! contract is in `docs/crawler/operations.md` (review service).
 
 use super::ListingSourceOverviewReader;
-use super::listing_source_overview::{OVERVIEW_CTES, order_by, ranked_select};
+use super::listing_source_overview::{OverviewScope, order_by, ranked_select};
+use super::source_url_totals::UrlTotals;
 use crate::review::model::{
     AgeDistribution, ApproachQuality, BlockerCount, CRAWL_RUN_HOURS, Coverage, CrawlFreshness,
     FailureKindCount, FailureKinds, Freshness, HourlyCrawlRuns, IdleSource, LONGEST_IDLE_SOURCES,
@@ -61,8 +62,9 @@ impl ListingSourceOverviewReader {
     /// many each phase passes and blocks with what, how fresh the crawls of those that passed the
     /// Reachable phase and the pages of the live ones are, the longest idle stale ones and the recent work.
     pub async fn source_metrics(&self) -> Result<SourceMetrics, sqlx::Error> {
-        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql()))
-            .bind(None::<uuid::Uuid>)
+        let url_totals = self.url_totals().await?;
+        let row = sqlx::query(sqlx::AssertSqlSafe(source_metrics_sql(url_totals)))
+            .bind(OverviewScope::AllSources.listing_source_id())
             .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
             .bind(MASS_REMOVAL_HELD_ERROR_KIND)
             .fetch_one(self.pool())
@@ -234,14 +236,17 @@ fn page_freshness(row: &PgRow) -> Result<PageFreshness, sqlx::Error> {
 }
 
 /// The one row of [`ListingSourceOverviewReader::source_metrics`], aggregated over the ranked
-/// overview rows; binds `$1` to `$3` of [`OVERVIEW_CTES`]. It names `ranked` once, so Postgres
-/// plans the URL pass for the columns read here only. A live source is one without a blocker; a
-/// source reached the Extractable phase when it is blocked there or later, or is live. The crawl
-/// freshness counts the crawl-enabled sources that reached it, whose pages the spider receives.
-fn source_metrics_sql() -> String {
+/// overview rows of all ListingSources with `url_totals`; binds `$1` to `$3` of
+/// [`OverviewScope::ctes`]. `ranked` is materialized: inlined, Postgres copied each of its
+/// columns into every aggregate that reads it, with the subqueries behind them, and spent seconds
+/// on a few thousand sources evaluating them again and again (#3378). A live source is one
+/// without a blocker; a source reached the Extractable phase when it is blocked there or later,
+/// or is live. The crawl freshness counts the crawl-enabled sources that reached it, whose pages
+/// the spider receives.
+fn source_metrics_sql(url_totals: UrlTotals) -> String {
     format!(
-        "{OVERVIEW_CTES}
-         ), ranked AS ({ranked})
+        "{ctes}
+         ), ranked AS MATERIALIZED ({ranked})
          SELECT COUNT(*) FILTER (WHERE needs_attention) AS needs_attention,
                 COUNT(*) FILTER (WHERE crawl_enabled AND crawl_failed) AS crawl_failing,
                 COUNT(*) FILTER (WHERE crawl_enabled AND needs_operator) AS crawl_needs_operator,
@@ -312,6 +317,7 @@ fn source_metrics_sql() -> String {
         crawl_ages = age_aggregates("last_crawl_run_at", "crawl_age"),
         longest_idle = longest_idle_aggregates(),
         crawl_runs = crawl_run_aggregates(),
+        ctes = OverviewScope::AllSources.ctes(url_totals),
         ranked = ranked_select(),
         blockers = blocker_aggregates(),
         reached_extractable = "(blocker IS NULL OR phase IN ('extractable', 'live'))",
@@ -433,6 +439,14 @@ fn age_distribution(row: &PgRow, alias: &str) -> Result<Option<AgeDistribution>,
 mod tests {
     use super::*;
     use crate::spider::candidate_service::SPIDER_RECRAWL_INTERVAL;
+
+    #[test]
+    fn should_evaluate_each_ranked_row_once_for_every_aggregate() {
+        let sql = source_metrics_sql(UrlTotals::Aggregated);
+
+        assert!(sql.contains("), ranked AS MATERIALIZED ("), "{sql}");
+        assert_eq!(sql.matches("FROM ranked").count(), 1);
+    }
 
     #[test]
     fn should_count_complete_crawls_over_the_spiders_full_recrawl_interval() {

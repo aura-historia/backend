@@ -150,7 +150,7 @@ impl ProductListingDetailsReader for SqlxProductListingDetailsReader<'_> {
                 let mut query = QueryBuilder::<Postgres>::new(product_details_select(
                     DEFAULT_NOTIFICATION_STATES,
                 ));
-                query.push(" WHERE p.product_listing_id = $4");
+                query.push(" AND p.product_listing_id = $4");
                 query
                     .build_query_as::<ProductListingDetailsRow>()
                     .bind(requested_language)
@@ -165,7 +165,7 @@ impl ProductListingDetailsReader for SqlxProductListingDetailsReader<'_> {
                 let mut query = QueryBuilder::<Postgres>::new(product_details_select(
                     DEFAULT_NOTIFICATION_STATES,
                 ));
-                query.push(" WHERE p.product_listing_title_slug_id = $4");
+                query.push(" AND p.product_listing_title_slug_id = $4");
                 query
                     .build_query_as::<ProductListingDetailsRow>()
                     .bind(requested_language)
@@ -231,7 +231,9 @@ pub(super) fn product_details_select(notification_states: &str) -> String {
 }
 
 /// Binds `$1` requested language, `$2` personalizing user or NULL and `$3` the
-/// [`SelectedMatch`] search filter ID. Callers append their filter from `$4` on.
+/// [`SelectedMatch`] search filter ID. Callers append their filter with `AND`, binding from `$4`
+/// on. A taken-down listing is never selected: only the administrator reads show it
+/// (docs/product-listing.md#takedown).
 pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
     WITH /* NOTIFICATION_STATES */
     SELECT
@@ -355,6 +357,7 @@ pub(super) const SELECT_PRODUCT_DETAILS: &str = r#"
                 1 AS source_priority
         ) AS candidates
     ) AS selected_text ON TRUE
+    WHERE p.taken_down_at IS NULL
 "#;
 
 impl TryFrom<ProductListingDetailsRow> for PersonalizedProductListingDetailsReadModel {

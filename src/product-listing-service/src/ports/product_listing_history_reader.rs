@@ -19,6 +19,7 @@ pub enum ProductListingHistoryReadError {
 
 #[async_trait::async_trait]
 pub trait ProductListingHistoryReader: Send {
+    /// The public history of a listing, or `None` when it does not exist or is taken down.
     async fn find_history(
         &mut self,
         lookup: &ProductListingHistoryLookup,

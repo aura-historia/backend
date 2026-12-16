@@ -559,6 +559,67 @@ async fn should_reactivate_only_plan_restricted_resources_on_upgrade() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_rank_watchlist_entries_of_taken_down_listings_last() {
+    let pool = get_postgres_client().await;
+    let unit = SqlxUnitOfWork::new(pool.clone());
+    let entitlements = SqlxUserTierEntitlementsFactory::new();
+    let user_id = seed_user(&pool, "tier-entitlements-taken-down@example.com", "FREE").await;
+    let quota = usize::from(
+        UserTier::Free
+            .active_watchlist_quota()
+            .unwrap_or_else(|| panic!("FREE has a watchlist quota")),
+    );
+    // Two entries more than the quota. The newest is of a taken-down listing; the one before
+    // it is of a listing that is only withdrawn, which still ranks by its creation.
+    let watchlist_ids =
+        seed_watchlist_entries(&pool, user_id, quota + 2, OffsetDateTime::now_utc()).await;
+    let (oldest, second_oldest, withdrawn, taken_down) = (
+        watchlist_ids[0],
+        watchlist_ids[1],
+        watchlist_ids[quota],
+        watchlist_ids[quota + 1],
+    );
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL WHERE product_listing_id = $1")
+        .bind(withdrawn)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to withdraw product listing: {error:?}"));
+    sqlx::query("UPDATE product_listings SET lifecycle = 'WITHDRAWN', availability = NULL, takedown_reason = 'ADMIN', taken_down_at = now(), taken_down_by = gen_random_uuid() WHERE product_listing_id = $1")
+        .bind(taken_down)
+        .execute(&pool)
+        .await
+        .unwrap_or_else(|error| panic!("failed to take down product listing: {error:?}"));
+
+    reconcile(&unit, &entitlements, user_id, UserTier::Free).await;
+
+    // The visible entries, the withdrawn one included, take every active slot by creation, so
+    // the oldest visible one is parked; the hidden newest one is parked too.
+    assert_eq!(
+        "INACTIVE_BY_RESTRICTED_PLAN",
+        state_for_watchlist_entry(&pool, user_id, oldest).await
+    );
+    assert_eq!(
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, second_oldest).await
+    );
+    assert_eq!(
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, withdrawn).await
+    );
+    assert_eq!(
+        "INACTIVE_BY_RESTRICTED_PLAN",
+        state_for_watchlist_entry(&pool, user_id, taken_down).await
+    );
+
+    reconcile(&unit, &entitlements, user_id, UserTier::Ultimate).await;
+
+    assert_eq!(
+        "ACTIVE",
+        state_for_watchlist_entry(&pool, user_id, taken_down).await
+    );
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
 async fn should_keep_newest_filters_active_and_restore_the_rest_when_ultimate_exceeds_its_quota() {
     let pool = get_postgres_client().await;
     let unit = SqlxUnitOfWork::new(pool.clone());

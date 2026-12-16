@@ -4,6 +4,7 @@
 //! [aggregated](super::source_metrics) from the same rows.
 
 use super::source_blockers::{blocker_columns, evidence_columns, phase_column};
+use super::source_url_totals::UrlTotals;
 use crate::review::model::{
     AppliedQualification, AppliedSourceLabel, CrawlStateOverview, ListPage, ListWindow,
     ListingSourceOverview, Qualification, ReviewActor, SearchTerm, SortDirection, SourceActivity,
@@ -18,6 +19,7 @@ use sqlx::postgres::PgRow;
 use sqlx::{PgPool, Row};
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
+use std::time::Duration;
 use time::OffsetDateTime;
 
 /// Which window of the ListingSource overview to read.
@@ -70,14 +72,8 @@ pub struct IdentityConflictedSource {
     pub since: Option<OffsetDateTime>,
 }
 
-/// The ListingSources with everything the overview shows, computed in SQL for every ListingSource
-/// the query may list. Binds `$1`, the one ListingSource to read or null for all, `$2`, the crawl
-/// outcome that waits for an operator, and `$3`, the error kind of a held removal. A URL's
-/// identity conflict run is read only while `SourceListingIdConflict` is its last error kind.
-/// `failing_page_urls` counts the product URLs whose last scrape failed, except those a held
-/// removal, an identity conflict or a pending review keeps, which are counted on their own, and
-/// `tried_page_urls` those scraped or failing, so a page whose first scrape failed is in both.
-pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
+/// The start of the overview CTEs ([`OverviewScope::ctes`]) up to the join to the URL totals.
+const OVERVIEW_CTES_HEAD: &str = "WITH first_schema_waits AS NOT MATERIALIZED (
     -- The first product-schema review of a ListingSource without a product schema: the
     -- ListingSource scrapes none of its URLs while it is pending. Not materialized, so the
     -- read of one ListingSource reads only its reviews.
@@ -194,41 +190,10 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
         WHERE status = 'PENDING_REVIEW'
         GROUP BY listing_source_id
     ) r ON r.listing_source_id = s.listing_source_id
-    LEFT JOIN (
-        -- The only pass over every URL: the overview reads each other count of URLs from an
-        -- index or from these totals. A time bound is a scalar subquery, which is evaluated
-        -- once per read; written inline, `NOW() - INTERVAL` is evaluated for every URL.
-        SELECT listing_source_id,
-               COUNT(*) AS product_urls,
-               COUNT(*) FILTER (WHERE last_error_kind = $3) AS held_removal_urls,
-               MAX(last_scraped) FILTER (WHERE last_error_kind IS DISTINCT FROM $3)
-                   AS last_successful_scrape,
-               MIN(last_scraped) FILTER (WHERE last_error_kind = $3) AS held_since,
-               COUNT(*) FILTER (WHERE last_error_kind = 'SourceListingIdConflict')
-                   AS identity_conflict_urls,
-               MIN(identity_conflict_since) FILTER (
-                   WHERE last_error_kind = 'SourceListingIdConflict') AS identity_conflict_since,
-               COUNT(*) FILTER (WHERE last_error_kind NOT IN (
-                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS failing_page_urls,
-               COUNT(*) FILTER (WHERE last_scraped IS NOT NULL OR last_error_kind NOT IN (
-                   $3, 'SourceListingIdConflict', 'PendingSchemaReview')) AS tried_page_urls,
-               COUNT(*) FILTER (WHERE page_identity_changed_at > (SELECT NOW() - INTERVAL '7 days'))
-                   AS page_identity_changed_urls,
-               COUNT(*) FILTER (WHERE last_scraped > (SELECT NOW() - INTERVAL '1 hour'))
-                   AS scraped_1h,
-               COUNT(*) FILTER (WHERE created > (SELECT NOW() - INTERVAL '24 hours'))
-                   AS found_24h,
-               COUNT(*) FILTER (WHERE last_scraped IS NULL) AS never_scraped,
-               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '1 day'))
-                   AS not_scraped_for_a_day,
-               COUNT(*) FILTER (WHERE last_scraped <= (SELECT NOW() - INTERVAL '3 days'))
-                   AS overdue_pages
-        FROM listing_source_urls
-        WHERE url_class = 'product'
-          AND crawler_disposition IN ('ACTIVE', 'DORMANT_SOLD')
-        GROUP BY listing_source_id
-    ) u ON u.listing_source_id = s.listing_source_id
-    LEFT JOIN (
+";
+
+/// The rest of the overview CTEs, after the join of [`OVERVIEW_CTES_HEAD`] to the URL totals `u`.
+const OVERVIEW_CTES_TAIL: &str = "    LEFT JOIN (
         SELECT listing_source_id, COUNT(*) AS urls, MIN(created) AS since
         FROM url_waits
         GROUP BY listing_source_id
@@ -249,14 +214,55 @@ pub(super) const OVERVIEW_CTES: &str = "WITH first_schema_waits AS NOT MATERIALI
     LEFT JOIN listing_source_domain_moves dm
         ON dm.listing_source_id = s.listing_source_id
        AND dm.state = 'CANDIDATE' AND dm.from_host = s.crawl_host
-    WHERE $1::uuid IS NULL OR s.listing_source_id = $1
 ";
+
+/// Which ListingSources the [overview rows](OverviewScope::ctes) cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OverviewScope {
+    AllSources,
+    OneSource(ListingSourceId),
+}
+
+impl OverviewScope {
+    /// `$1` of [`Self::ctes`]: the one ListingSource, or null for all.
+    pub(super) fn listing_source_id(self) -> Option<uuid::Uuid> {
+        match self {
+            Self::AllSources => None,
+            Self::OneSource(listing_source_id) => Some(*listing_source_id.as_uuid()),
+        }
+    }
+
+    /// The ListingSources of this scope with everything the overview shows, computed in SQL, as
+    /// CTEs that leave the `overview` CTE open. Binds `$1`, the one ListingSource to read or null
+    /// for all, `$2`, the crawl outcome that waits for an operator, and `$3`, the error kind of a
+    /// held removal, and joins each ListingSource's [URL totals](super::source_url_totals) as
+    /// `u`: for all ListingSources from `url_totals`, for one always aggregated live. One
+    /// ListingSource is a plain equality, which Postgres carries into every per-source aggregate,
+    /// so its read takes only that source's URLs and reviews. Written as `$1 IS NULL OR …`, as
+    /// both scopes once shared it, the filter could not reach the aggregates under the generic
+    /// plan Postgres caches for a prepared statement, and a source's page aggregated every URL
+    /// (#3378).
+    pub(super) fn ctes(self, url_totals: UrlTotals) -> String {
+        let (filter, url_totals) = match self {
+            Self::AllSources => ("$1::uuid IS NULL", url_totals),
+            Self::OneSource(_) => ("s.listing_source_id = $1", UrlTotals::Aggregated),
+        };
+        format!(
+            "{OVERVIEW_CTES_HEAD}    LEFT JOIN {url_totals} u
+        ON u.listing_source_id = s.listing_source_id
+{OVERVIEW_CTES_TAIL}    WHERE {filter}
+",
+            url_totals = url_totals.relation("$3"),
+        )
+    }
+}
 
 /// Reads the ListingSource overview of the console.
 #[derive(Clone)]
 pub struct ListingSourceOverviewReader {
     pool: PgPool,
     work_locks: Arc<LocalLockManager>,
+    url_totals: UrlTotals,
 }
 
 impl ListingSourceOverviewReader {
@@ -265,7 +271,24 @@ impl ListingSourceOverviewReader {
         Self {
             pool,
             work_locks: Arc::new(LocalLockManager::new()),
+            url_totals: UrlTotals::Aggregated,
         }
+    }
+
+    /// This reader taking the URL totals of all ListingSources, for the list and the first page,
+    /// from their stored copy, which a read rebuilds once it is older than `max_age`. A
+    /// ListingSource's own page still counts its URLs live.
+    pub fn with_stored_url_totals(self, max_age: Duration) -> Self {
+        Self {
+            url_totals: UrlTotals::Stored { max_age },
+            ..self
+        }
+    }
+
+    /// Where the URL totals of all ListingSources come from, made readable.
+    pub(super) async fn url_totals(&self) -> Result<UrlTotals, sqlx::Error> {
+        self.url_totals.prepare(&self.pool).await?;
+        Ok(self.url_totals)
     }
 
     /// This reader reporting the crawler's running work from `work_locks`, the lock manager the
@@ -295,7 +318,9 @@ impl ListingSourceOverviewReader {
         &self,
         query: &ListingSourceQuery,
     ) -> Result<ListPage<ListingSourceOverview>, sqlx::Error> {
-        let (rows, total) = self.read_overviews(query, None).await?;
+        let (rows, total) = self
+            .read_overviews(query, OverviewScope::AllSources)
+            .await?;
         Ok(ListPage::new(rows, total, query.window))
     }
 
@@ -306,7 +331,10 @@ impl ListingSourceOverviewReader {
         listing_source_id: ListingSourceId,
     ) -> Result<Option<ListingSourceOverview>, sqlx::Error> {
         let (mut rows, _) = self
-            .read_overviews(&ListingSourceQuery::default(), Some(listing_source_id))
+            .read_overviews(
+                &ListingSourceQuery::default(),
+                OverviewScope::OneSource(listing_source_id),
+            )
             .await?;
         let Some(mut overview) = rows.pop() else {
             return Ok(None);
@@ -364,12 +392,11 @@ impl ListingSourceOverviewReader {
         Ok(conflicts)
     }
 
-    /// The overviews `query` asks for and how many ListingSources match it in all. `only`
-    /// restricts the read to that ListingSource.
+    /// The overviews `query` asks for within `scope` and how many ListingSources match it in all.
     async fn read_overviews(
         &self,
         query: &ListingSourceQuery,
-        only: Option<ListingSourceId>,
+        scope: OverviewScope,
     ) -> Result<(Vec<ListingSourceOverview>, i64), sqlx::Error> {
         let running = self.work_locks.running_work();
         let running_ids = |scope| {
@@ -379,12 +406,18 @@ impl ListingSourceOverviewReader {
                 .map(|work| uuid::Uuid::from(work.listing_source_id))
                 .collect::<Vec<_>>()
         };
+        let url_totals = match scope {
+            OverviewScope::AllSources => self.url_totals().await?,
+            OverviewScope::OneSource(_) => UrlTotals::Aggregated,
+        };
         let now = OffsetDateTime::now_utc();
         let rows = sqlx::query(sqlx::AssertSqlSafe(overview_page_sql(
+            scope,
+            url_totals,
             query.sort,
             query.direction,
         )))
-        .bind(only.map(|id| *id.as_uuid()))
+        .bind(scope.listing_source_id())
         .bind(NEEDS_OPERATOR_CRAWL_OUTCOME)
         .bind(MASS_REMOVAL_HELD_ERROR_KIND)
         .bind(running_ids(WorkLockScope::Spider))
@@ -527,19 +560,24 @@ pub(super) fn ranked_select() -> &'static str {
     &RANKED_SELECT
 }
 
-/// The ListingSources of `OVERVIEW_CTES` filtered, ranked by `sort` in `direction`, and one window
-/// of them. Binds `$1` to `$3` of [`OVERVIEW_CTES`], `$4` and `$5`, the ListingSources the spider
-/// and the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host
-/// or null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
+/// The ListingSources of `scope` filtered, ranked by `sort` in `direction`, and one window of them.
+/// Binds `$1` to `$3` of [`OverviewScope::ctes`], `$4` and `$5`, the ListingSources the spider and
+/// the scraper of this process work right now, `$6`, the `ILIKE` pattern of the name or host or
+/// null, `$7`, the activity filter or null, `$8`, the status filter or null, `$9`, the rows to
 /// skip, `$10`, the most rows to answer, `$11`, the label filter or null, `$12`, the phase filter
-/// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null.
-/// Every row carries the total; an empty window is one row with the total and no ListingSource.
+/// or null, `$13`, the blocker filter or null, and `$14`, the primary blocker filter or null. Every
+/// row carries the total; an empty window is one row with the total and no ListingSource.
 ///
-/// The SQL is assembled from static fragments only, chosen by `sort` and `direction`, never from
-/// request text.
-fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
+/// The SQL is assembled from static fragments only, chosen by `scope`, `url_totals`, `sort` and
+/// `direction`, never from request text.
+fn overview_page_sql(
+    scope: OverviewScope,
+    url_totals: UrlTotals,
+    sort: SourceSort,
+    direction: SortDirection,
+) -> String {
     format!(
-        "{OVERVIEW_CTES}
+        "{ctes}
          ), ranked AS ({ranked}),
          matching AS (
              SELECT * FROM ranked
@@ -590,6 +628,7 @@ fn overview_page_sql(sort: SourceSort, direction: SortDirection) -> String {
          FROM (SELECT COUNT(*) AS total FROM matching) t
          LEFT JOIN (SELECT * FROM ordered WHERE position > $9 AND position <= $9 + $10) p ON TRUE
          ORDER BY p.position",
+        ctes = scope.ctes(url_totals),
         ranked = ranked_select(),
         order = order_by(sort, direction),
     )
@@ -805,7 +844,9 @@ mod tests {
             CrawlCompletion::PageBudgetReached,
         ] {
             assert!(
-                OVERVIEW_CTES.contains(&format!("'{completion}'")),
+                OverviewScope::AllSources
+                    .ctes(UrlTotals::Aggregated)
+                    .contains(&format!("'{completion}'")),
                 "{completion} is named as a truncated outcome"
             );
         }
@@ -814,18 +855,10 @@ mod tests {
     #[test]
     fn should_select_failed_crawls_by_the_persisted_failed_outcome() {
         assert!(
-            OVERVIEW_CTES.contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
+            OverviewScope::AllSources
+                .ctes(UrlTotals::Aggregated)
+                .contains(&format!("IS NOT DISTINCT FROM '{FAILED_CRAWL_OUTCOME}'")),
             "the overview SQL names the failed outcome as a literal"
-        );
-    }
-
-    #[test]
-    fn should_count_pages_overdue_after_the_stale_days() {
-        assert!(
-            OVERVIEW_CTES.contains(&format!(
-                "(SELECT NOW() - INTERVAL '{STALE_AFTER_DAYS} days'))\n                   AS overdue_pages"
-            )),
-            "the overdue condition names STALE_AFTER_DAYS as a literal"
         );
     }
 
@@ -849,6 +882,27 @@ mod tests {
                 assert!(ranked.contains(&format!("'{name}'")), "{name}");
             }
         }
+    }
+
+    #[test]
+    fn should_restrict_one_source_by_equality_alone() {
+        let ctes = OverviewScope::OneSource(ListingSourceId::new()).ctes(UrlTotals::Aggregated);
+
+        assert!(ctes.ends_with("WHERE s.listing_source_id = $1\n"), "{ctes}");
+        assert!(!ctes.contains("IS NULL OR s.listing_source_id"));
+    }
+
+    #[test]
+    fn should_count_one_source_live_whatever_totals_all_sources_take() {
+        let stored = UrlTotals::Stored {
+            max_age: Duration::from_secs(60),
+        };
+
+        let one = OverviewScope::OneSource(ListingSourceId::new()).ctes(stored);
+        let all = OverviewScope::AllSources.ctes(stored);
+
+        assert!(!one.contains("JOIN listing_source_url_totals u"), "{one}");
+        assert!(all.contains("JOIN listing_source_url_totals u"), "{all}");
     }
 
     #[test]

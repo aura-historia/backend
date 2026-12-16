@@ -1,5 +1,6 @@
 use crate::ports::{
-    SearchFilterMatchListQuery, SearchFilterMatchReadError, SearchFilterMatchReader,
+    SearchFilterMatchListItem, SearchFilterMatchListQuery, SearchFilterMatchReadError,
+    SearchFilterMatchReader,
 };
 use application::{
     error::{BoxError, box_error, static_error},
@@ -74,10 +75,6 @@ pub enum ListSearchFilterMatchesError {
     ProductListingDetailsInvalid {
         #[source]
         source: BoxError,
-    },
-    #[error("matched product is missing from the product details read")]
-    MatchedProductListingMissing {
-        product_listing_id: ProductListingId,
     },
     #[error("no persisted FX snapshot is available for current matched-product pricing")]
     CurrentPricingFxSnapshotMissing,
@@ -205,17 +202,7 @@ where
             })
             .await
             .map_err(product_details_read_error)?;
-        let factual_details = matches
-            .items
-            .iter()
-            .map(|matched| {
-                details.get(&matched.product_listing_id).cloned().ok_or(
-                    ListSearchFilterMatchesError::MatchedProductListingMissing {
-                        product_listing_id: matched.product_listing_id,
-                    },
-                )
-            })
-            .collect::<Result<Vec<_>, _>>()?;
+        let (visible_matches, factual_details) = visible_in_page_order(&matches.items, &details);
 
         let valuation_at = OffsetDateTime::now_utc();
         let mut tx = self.unit_of_work.begin().await.map_err(|source| {
@@ -233,7 +220,7 @@ where
             ListSearchFilterMatchesError::CommitPricingTransactionFailed(Box::new(source))
         })?;
 
-        for (product, matched) in product_listings.iter_mut().zip(&matches.items) {
+        for (product, matched) in product_listings.iter_mut().zip(visible_matches) {
             let state = product.user_state.as_mut().ok_or(
                 ListSearchFilterMatchesError::ProductListingDetailsInvalid {
                     source: static_error("matched product is missing user state"),
@@ -262,6 +249,26 @@ where
             total: matches.total,
         })
     }
+}
+
+/// Pairs each match of the page with its listing's details, in page order. The details read
+/// its own snapshot, so a match whose listing was deleted or taken down since the page was
+/// selected is left out.
+fn visible_in_page_order<'m>(
+    matches: &'m [SearchFilterMatchListItem],
+    details: &HashMap<ProductListingId, PersonalizedProductListingDetailsReadModel>,
+) -> (
+    Vec<&'m SearchFilterMatchListItem>,
+    Vec<PersonalizedProductListingDetailsReadModel>,
+) {
+    matches
+        .iter()
+        .filter_map(|matched| {
+            details
+                .get(&matched.product_listing_id)
+                .map(|details| (matched, details.clone()))
+        })
+        .unzip()
 }
 
 struct PricingSnapshots {
@@ -948,5 +955,60 @@ mod tests {
             };
             assert_eq!(allowed, authorize_owner(&context, owner).is_ok());
         }
+    }
+
+    #[tokio::test]
+    async fn should_leave_out_matches_whose_listing_is_hidden_and_keep_each_valuation_with_its_match()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let hidden_product_listing_id = ProductListingId::new();
+        let visible_product_listing_id = ProductListingId::new();
+        let valuation = |amount: u64| search_filter_core::ShippingMatchValuation {
+            fx_rate_id: FxRateId::new(),
+            captured_at: OffsetDateTime::UNIX_EPOCH,
+            maximum_per_item: money::Price::new(amount.into(), Currency::Usd),
+        };
+        let visible_valuation = valuation(7500);
+        let state = Arc::new(Mutex::new(State {
+            latest_snapshot: Some(snapshot(FxRateId::new())?),
+            ..Default::default()
+        }));
+
+        // The details batch leaves out a listing taken down or deleted since the page was read.
+        let result = handler(
+            &state,
+            vec![
+                SearchFilterMatchListItem {
+                    shipping_match_valuation: Some(valuation(100)),
+                    ..match_item(hidden_product_listing_id)
+                },
+                SearchFilterMatchListItem {
+                    shipping_match_valuation: Some(visible_valuation),
+                    ..match_item(visible_product_listing_id)
+                },
+            ],
+            HashMap::from([(
+                visible_product_listing_id,
+                product(visible_product_listing_id)?,
+            )]),
+        )
+        .execute(&context(), request(UserId::new()))
+        .await?;
+
+        let [visible] = result.items.as_slice() else {
+            panic!(
+                "expected only the visible match, got {}",
+                result.items.len()
+            );
+        };
+        assert_eq!(visible_product_listing_id, visible.item.product_listing_id);
+        assert_eq!(
+            Some(visible_valuation),
+            visible
+                .user_state
+                .as_ref()
+                .and_then(|state| state.search_filter.as_ref())
+                .and_then(|search_filter| search_filter.shipping_match_valuation)
+        );
+        Ok(())
     }
 }

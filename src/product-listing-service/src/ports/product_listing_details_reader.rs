@@ -99,6 +99,7 @@ pub enum ProductListingDetailsReadError {
 
 #[async_trait::async_trait]
 pub trait ProductListingDetailsReader: Send {
+    /// The listing's details, or `None` when it does not exist or is taken down.
     async fn find_details(
         &mut self,
         request: &ProductListingDetailsReadRequest,
