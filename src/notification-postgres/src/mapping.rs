@@ -1577,37 +1577,46 @@ mod tests {
         Ok(())
     }
 
+    fn partnership_snapshot_rejected_for_blank(
+        field: &str,
+    ) -> Result<NotificationMappingError, Box<dyn std::error::Error>> {
+        let mut persisted = serde_json::json!({
+            "party_name": "Party",
+            "listing_source_name": "Source",
+            "image": null
+        });
+        persisted[field] = serde_json::json!("  ");
+
+        PartnershipApplicationNotificationSnapshot::try_from(serde_json::from_value::<
+            PartnershipApplicationNotificationSnapshotV1,
+        >(persisted)?)
+        .err()
+        .ok_or_else(|| format!("a blank {field} must be rejected").into())
+    }
+
     #[test]
-    fn should_keep_the_cause_of_a_rejected_persisted_partnership_name()
+    fn should_keep_the_cause_of_a_blank_persisted_party_name()
     -> Result<(), Box<dyn std::error::Error>> {
-        for (field, causes_blank_name) in [("party_name", true), ("listing_source_name", false)] {
-            let mut persisted = serde_json::json!({
-                "party_name": "Party",
-                "listing_source_name": "Source",
-                "image": null
-            });
-            persisted[field] = serde_json::json!("  ");
+        let error = partnership_snapshot_rejected_for_blank("party_name")?;
 
-            let error =
-                PartnershipApplicationNotificationSnapshot::try_from(serde_json::from_value::<
-                    PartnershipApplicationNotificationSnapshotV1,
-                >(persisted)?)
-                .err()
-                .ok_or("a blank name must be rejected")?;
+        assert!(matches!(
+            std::error::Error::source(&error)
+                .and_then(|cause| cause.downcast_ref::<PartyNameError>()),
+            Some(PartyNameError::Blank)
+        ));
+        Ok(())
+    }
 
-            let cause = std::error::Error::source(&error).ok_or("the cause must be kept")?;
-            if causes_blank_name {
-                assert!(matches!(
-                    cause.downcast_ref::<PartyNameError>(),
-                    Some(PartyNameError::Blank)
-                ));
-            } else {
-                assert!(matches!(
-                    cause.downcast_ref::<ListingSourceNameError>(),
-                    Some(ListingSourceNameError::Blank)
-                ));
-            }
-        }
+    #[test]
+    fn should_keep_the_cause_of_a_blank_persisted_listing_source_name()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let error = partnership_snapshot_rejected_for_blank("listing_source_name")?;
+
+        assert!(matches!(
+            std::error::Error::source(&error)
+                .and_then(|cause| cause.downcast_ref::<ListingSourceNameError>()),
+            Some(ListingSourceNameError::Blank)
+        ));
         Ok(())
     }
 

@@ -197,7 +197,7 @@ async fn should_insert_find_and_update_search_filter_match() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_persist_one_match_when_matching_runs_overlap() {
+async fn should_persist_one_match_when_two_writers_complete_the_same_run() {
     let result: Result<(), Box<dyn std::error::Error>> = async {
         let pool = get_postgres_client().await;
         let unit = SqlxUnitOfWork::new(pool.clone());
@@ -222,11 +222,11 @@ async fn should_persist_one_match_when_matching_runs_overlap() {
         let blocker_pid = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(first.connection())
             .await?;
-        let first_run = SqlxSearchFilterMatchWriterFactory
+        let written = SqlxSearchFilterMatchWriterFactory
             .in_transaction(&mut first)
             .insert_for_run(std::slice::from_ref(&matched), run_end)
             .await?;
-        assert_eq!((1, 0), (first_run.inserted, first_run.already_exists));
+        assert_eq!((1, 0), (written.inserted, written.already_exists));
         let duplicate = async {
             let mut tx = unit.begin().await?;
             let mut different_result = matched.clone();
@@ -307,6 +307,44 @@ async fn should_keep_exact_historical_match_source_after_unrelated_newer_product
     }
     .await;
     assert!(result.is_ok(), "historical match source: {result:?}");
+}
+
+#[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
+async fn should_stamp_the_matching_run_on_the_matches_it_writes() {
+    let result: Result<(), Box<dyn std::error::Error>> = async {
+        let pool = get_postgres_client().await;
+        let unit = SqlxUnitOfWork::new(pool.clone());
+        let user_id = seed_user(&pool, "run-stamp@example.test").await;
+        let filter = sample_filter(user_id, "run stamp");
+        let product_id = seed_product(&pool, "run-stamp-product").await;
+        let event_id = seed_product_event(&pool, product_id).await;
+        let run_end = seed_matching_run(&pool).await;
+        let mut tx = unit.begin().await?;
+        SqlxSearchFilterRepositoryFactory
+            .in_transaction(&mut tx)
+            .insert(&filter)
+            .await?;
+        SqlxSearchFilterMatchWriterFactory
+            .in_transaction(&mut tx)
+            .insert_for_run(&[product_match(&filter, product_id, event_id)], run_end)
+            .await?;
+        let source = SqlxSearchFilterMatchNotificationSourceReaderFactory
+            .in_transaction(&mut tx)
+            .find_source(user_id, filter.id(), product_id, event_id)
+            .await?
+            .ok_or("the written match must be found")?;
+        tx.commit().await?;
+        assert_eq!(
+            (Some(run_end), false),
+            (
+                source.matching_run_end,
+                source.notification_selection_complete
+            )
+        );
+        Ok(())
+    }
+    .await;
+    assert!(result.is_ok(), "run stamp: {result:?}");
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
