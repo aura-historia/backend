@@ -23,7 +23,7 @@ use crate::review_agent_runner::queue::{
 use crate::review_agent_runner::reports::{
     AgentReport, AuthorAction, AuthorReport, ReviewerReport, TrailVerdict,
 };
-use crate::review_agent_runner::state::{LeftForHuman, QualificationFailures};
+use crate::review_agent_runner::state::{FailureStreak, LeftForHuman};
 use crate::review_mcp::ConsoleError;
 pub(super) use notes::shortened;
 use notes::{final_round_positions, note_with_sides, park_note, trail_text};
@@ -514,7 +514,7 @@ impl Pass<'_> {
             }
             shared.state.unreachable_shops.insert(
                 review.review_id,
-                QualificationFailures {
+                FailureStreak {
                     in_a_row: waits + 1,
                     until: OffsetDateTime::now_utc() + self.settings.cooldown,
                 },

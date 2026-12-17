@@ -52,20 +52,20 @@ pub struct RunnerState {
     pub cooldowns: BTreeMap<CrawlerReviewId, Cooldown>,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub last_digest: Option<OffsetDateTime>,
-    /// Each ListingSource whose qualifier processes ended without a decision: how many did in a
-    /// row, and until when the source waits before its next one.
-    #[serde(default)]
-    pub qualification_failures: BTreeMap<ListingSourceId, QualificationFailures>,
+    /// The failures of the qualifier the runner no longer starts, which a state written before its
+    /// removal holds: read, so that such a state still loads, and never written again.
+    #[serde(default, rename = "qualification_failures", skip_serializing)]
+    retired_qualification_failures: BTreeMap<ListingSourceId, FailureStreak>,
     /// Each review whose page classifier processes ended without a verdict: how many did in a
     /// row, and until when the review waits before its next one. Left out while empty, so a
     /// runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub classification_failures: BTreeMap<CrawlerReviewId, QualificationFailures>,
+    pub classification_failures: BTreeMap<CrawlerReviewId, FailureStreak>,
     /// Each review whose final round waits for its shop, which did not answer when the round would
     /// have parked it: how many runs did in a row, and until when it waits. Left out while empty,
     /// so a runner of an older build still reads the state.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub unreachable_shops: BTreeMap<CrawlerReviewId, QualificationFailures>,
+    pub unreachable_shops: BTreeMap<CrawlerReviewId, FailureStreak>,
     /// Each review whose final round the runner left to a human: no agent process works it until
     /// a human acts on it or the hold ends. Left out while empty, so a runner of an older build
     /// still reads the state.
@@ -83,10 +83,10 @@ pub struct LeftForHuman {
     pub until: OffsetDateTime,
 }
 
-/// A run of agent processes on one source or review that ended without a decision: how many in a
+/// A run of agent processes on one review that ended without a decision: how many in a
 /// row, and until when the next one waits.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct QualificationFailures {
+pub struct FailureStreak {
     pub in_a_row: u32,
     #[serde(with = "time::serde::rfc3339")]
     pub until: OffsetDateTime,
@@ -254,17 +254,11 @@ mod tests {
                 },
             )]),
             last_digest: Some(NOW - Duration::hours(3)),
-            qualification_failures: BTreeMap::from([(
-                ListingSourceId::new(),
-                QualificationFailures {
-                    in_a_row: 2,
-                    until: NOW + Duration::hours(3),
-                },
-            )]),
+            retired_qualification_failures: BTreeMap::new(),
             classification_failures: BTreeMap::new(),
             unreachable_shops: BTreeMap::from([(
                 review_id,
-                QualificationFailures {
+                FailureStreak {
                     in_a_row: 1,
                     until: NOW + Duration::minutes(30),
                 },
@@ -341,7 +335,7 @@ mod tests {
         let mut state = RunnerState::default();
         state.classification_failures.insert(
             CrawlerReviewId::new(),
-            QualificationFailures {
+            FailureStreak {
                 in_a_row: 2,
                 until: NOW,
             },
@@ -350,6 +344,34 @@ mod tests {
         save_state(directory.path(), &state).unwrap_or_else(|error| panic!("{error}"));
 
         assert_eq!(load_state(directory.path()).ok(), Some(state));
+    }
+
+    /// A state written while the runner still qualified sources holds their failures: it still
+    /// loads, and the next save drops them.
+    #[test]
+    fn should_read_a_state_with_qualification_failures_and_write_it_without_them() {
+        let directory = StateDirectory::new();
+        std::fs::write(
+            directory.path().join(STATE_FILE),
+            serde_json::json!({
+                "qualification_failures": BTreeMap::from([(
+                    ListingSourceId::new(),
+                    FailureStreak { in_a_row: 2, until: NOW },
+                )])
+            })
+            .to_string(),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+
+        let state = load_state(directory.path()).unwrap_or_else(|error| panic!("{error}"));
+        save_state(directory.path(), &state).unwrap_or_else(|error| panic!("{error}"));
+
+        let written: serde_json::Value = serde_json::from_str(
+            &std::fs::read_to_string(directory.path().join(STATE_FILE))
+                .unwrap_or_else(|error| panic!("{error}")),
+        )
+        .unwrap_or_else(|error| panic!("{error}"));
+        assert!(written.get("qualification_failures").is_none(), "{written}");
     }
 
     #[test]

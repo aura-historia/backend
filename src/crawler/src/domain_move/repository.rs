@@ -185,9 +185,8 @@ pub struct AppliedDomainMove {
     pub urls: u64,
     /// URLs left on the former host because their page on the new host is stored already.
     pub urls_left: u64,
-    /// Whether the qualification stands: `false` when the `FULL_URL_SEARCH` URL pattern cannot be
-    /// carried over ([`moved_pattern_and_exclude`]), so the source is qualified again as on any
-    /// other root move.
+    /// Whether the URL pattern names the new host: `false` when the `FULL_URL_SEARCH` URL pattern
+    /// cannot be carried over ([`moved_pattern_and_exclude`]) and still names the former host.
     pub pattern_moved: bool,
     /// Pending URL pattern reviews the move superseded, because their proposed pattern cannot be
     /// carried over.

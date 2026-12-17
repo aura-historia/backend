@@ -1,4 +1,4 @@
-//! The classification pass: before the qualification and review passes, each run gives every
+//! The classification pass: before the review pass, each run gives every
 //! review the console marks `classification_due` (a fresh `manual_schema_required` review of
 //! triggering pages) to the page classifier, one cheap process per review, at most
 //! `max_reviews_per_run` of them and `max_processes` at once. The classifier only reads the
@@ -15,7 +15,7 @@ use super::ledger::{LEDGER_RETENTION, ProcessEnd};
 use super::process::{ChildStop, run_agent};
 use super::queue::{QueuedReview, review_queue};
 use super::settings::RunnerSettings;
-use super::state::{Pause, QualificationFailures, ReviewerPause, RunnerState};
+use super::state::{FailureStreak, Pause, ReviewerPause, RunnerState};
 use super::stop::RunnerStop;
 use super::usage_pacing::UsageWindows;
 use crate::CrawlerReviewId;
@@ -415,7 +415,7 @@ fn count_attempt(
                 + 1;
             state.classification_failures.insert(
                 record.review_id,
-                QualificationFailures {
+                FailureStreak {
                     in_a_row,
                     until: OffsetDateTime::now_utc() + settings.cooldown,
                 },
@@ -955,7 +955,7 @@ mod tests {
 
         state.classification_failures.insert(
             due.review_id,
-            QualificationFailures {
+            FailureStreak {
                 in_a_row: MAX_CLASSIFIER_FAILURES,
                 until: NOW,
             },
@@ -1011,14 +1011,14 @@ mod tests {
         let mut state = RunnerState::default();
         state.classification_failures.insert(
             cooling.review_id,
-            QualificationFailures {
+            FailureStreak {
                 in_a_row: 1,
                 until: NOW + time::Duration::hours(1),
             },
         );
         state.classification_failures.insert(
             exhausted_review.review_id,
-            QualificationFailures {
+            FailureStreak {
                 in_a_row: MAX_CLASSIFIER_FAILURES,
                 until: NOW - time::Duration::hours(1),
             },

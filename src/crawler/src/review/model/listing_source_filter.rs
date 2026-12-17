@@ -33,16 +33,7 @@ pub enum SourceStatus {
     Disabled,
     /// A human labelled the source: its crawling is off until the label is cleared.
     Labelled,
-    /// The scope admits the source, which waits for its qualification.
-    Unqualified,
-    /// Qualified as a real art and antiques e-shop.
-    Qualified,
-    /// Disqualified: not an art and antiques e-shop the crawler may reach.
-    Disqualified,
-    /// Its qualification could not be decided: a human's, or the agents' until they try again.
-    QualificationNeedsHuman,
-    /// The review agents parked it, with a label that expires or an undecided qualification, until
-    /// they try it again.
+    /// The review agents parked it with a label that expires, until they try it again.
     Parked,
     /// Its last crawl failed and is retried by the schedule.
     CrawlFailing,
@@ -69,8 +60,8 @@ pub enum SourceStatus {
     /// Crawl-enabled, and its latest spider run was cut short by its time budget or bounded by
     /// its page budget, so it did not crawl the shop completely.
     Truncated,
-    /// The scope admits it to crawling with a crawl root; a label or a missing qualification may
-    /// still keep it from being crawled.
+    /// The scope admits it to crawling with a crawl root; a label may still keep it from being
+    /// crawled.
     InScope,
     /// Crawling is switched on.
     CrawlEnabled,
@@ -90,10 +81,6 @@ impl QueryValue for SourceStatus {
         ("healthy", Self::Healthy),
         ("disabled", Self::Disabled),
         ("labelled", Self::Labelled),
-        ("unqualified", Self::Unqualified),
-        ("qualified", Self::Qualified),
-        ("disqualified", Self::Disqualified),
-        ("qualification_needs_human", Self::QualificationNeedsHuman),
         ("parked", Self::Parked),
         ("crawl_failing", Self::CrawlFailing),
         ("crawl_needs_operator", Self::CrawlNeedsOperator),

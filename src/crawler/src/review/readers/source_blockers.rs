@@ -152,23 +152,13 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
         ))
     };
     match blocker {
-        SourceBlocker::Disqualified => both("qualification = 'DISQUALIFIED'"),
-        SourceBlocker::QualificationUndecided => both("qualification = 'NEEDS_HUMAN'"),
-        SourceBlocker::AwaitingQualification => {
-            both("qualification IS NULL AND NOT crawl_enabled AND in_crawl_scope")
-        }
-        SourceBlocker::OutOfScope => {
-            both("qualification IS NULL AND NOT crawl_enabled AND NOT in_crawl_scope")
-        }
         SourceBlocker::NoCrawlRoot => both("crawl_enabled AND NOT in_crawl_scope"),
-        SourceBlocker::CrawlingOff => both(
-            "qualification = 'QUALIFIED' AND source_label IS NULL AND NOT crawl_enabled
-             AND NOT in_crawl_scope",
-        ),
-        SourceBlocker::StartsNextRefresh => both(
-            "qualification = 'QUALIFIED' AND source_label IS NULL AND NOT crawl_enabled
-             AND in_crawl_scope",
-        ),
+        SourceBlocker::CrawlingOff => {
+            both("source_label IS NULL AND NOT crawl_enabled AND NOT in_crawl_scope")
+        }
+        SourceBlocker::StartsNextRefresh => {
+            both("source_label IS NULL AND NOT crawl_enabled AND in_crawl_scope")
+        }
         SourceBlocker::UrlPatternInReview => {
             both("crawl_enabled AND NOT pattern_found AND pending_url_pattern_reviews > 0")
         }
@@ -186,9 +176,7 @@ fn state_condition(blocker: SourceBlocker) -> Option<(String, String)> {
         SourceBlocker::HeldRemovals => of_most_urls("held_removal_urls", "product_urls"),
         SourceBlocker::PagesFailing => of_most_urls("failing_page_urls", "tried_page_urls"),
         SourceBlocker::NothingScraped => both("crawl_enabled AND NOT scraped_recently"),
-        SourceBlocker::NotAnEshop
-        | SourceBlocker::NotAnAntiqueShop
-        | SourceBlocker::ShopClosed
+        SourceBlocker::ShopClosed
         | SourceBlocker::BotProtection
         | SourceBlocker::RefusesCrawler
         | SourceBlocker::LoginRequired

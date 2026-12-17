@@ -1,4 +1,4 @@
-//! The four phases a ListingSource passes on its way to live listings, and what blocks it in each.
+//! The three phases a ListingSource passes on its way to live listings, and what blocks it in each.
 //! The contract is in `docs/crawler/README.md#source-phases`.
 //!
 //! A blocker belongs to the phase whose question it answers, however it was recorded: a label, a
@@ -17,8 +17,6 @@ use serde::Serialize;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourcePhase {
-    /// Do we want this shop?
-    AntiqueShop,
     /// Do we get its pages?
     Reachable,
     /// Do we find and read its product pages?
@@ -28,17 +26,11 @@ pub enum SourcePhase {
 }
 
 impl SourcePhase {
-    pub const ALL: [Self; 4] = [
-        Self::AntiqueShop,
-        Self::Reachable,
-        Self::Extractable,
-        Self::Live,
-    ];
+    pub const ALL: [Self; 3] = [Self::Reachable, Self::Extractable, Self::Live];
 
     /// The serialized name.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::AntiqueShop => "antique_shop",
             Self::Reachable => "reachable",
             Self::Extractable => "extractable",
             Self::Live => "live",
@@ -57,7 +49,6 @@ pub enum SourcePhaseFilter {
 
 impl QueryValue for SourcePhaseFilter {
     const VALUES: &'static [(&'static str, Self)] = &[
-        ("antique_shop", Self::BlockedIn(SourcePhase::AntiqueShop)),
         ("reachable", Self::BlockedIn(SourcePhase::Reachable)),
         ("extractable", Self::BlockedIn(SourcePhase::Extractable)),
         ("live", Self::BlockedIn(SourcePhase::Live)),
@@ -71,22 +62,9 @@ impl QueryValue for SourcePhaseFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SourceBlocker {
-    // Antique shop.
-    /// Disqualified as not an art and antiques e-shop the crawler may reach.
-    Disqualified,
-    /// Labelled `NOT_AN_ESHOP`; behind `Disqualified`, so it is primary only on a source that is
-    /// not disqualified, a contradiction to decide.
-    NotAnEshop,
-    /// Labelled `NOT_AN_ANTIQUE_SHOP`; as `NotAnEshop`.
-    NotAnAntiqueShop,
-    ShopClosed,
-    /// Its qualification is `NEEDS_HUMAN`: the agents or a human could not decide it.
-    QualificationUndecided,
-    /// In the crawl scope without a qualification, and not crawled before one.
-    AwaitingQualification,
-    /// Without a qualification and outside the crawl scope, so none is due.
-    OutOfScope,
     // Reachable.
+    /// The domain is parked or for sale, or the business closed.
+    ShopClosed,
     BotProtection,
     /// The shop refuses the crawler: an access denial, a burst of rejecting statuses or connections
     /// closed without an answer.
@@ -104,10 +82,9 @@ pub enum SourceBlocker {
     NoPages,
     /// The scope admits it without a crawl root, or its crawl root cannot be crawled.
     NoCrawlRoot,
-    /// Qualified, unlabelled and not admitted by the scope.
+    /// Unlabelled and not admitted by the scope.
     CrawlingOff,
-    /// Qualified, unlabelled and admitted by the scope: the next scope refresh switches its
-    /// crawling on.
+    /// Unlabelled and admitted by the scope: the next scope refresh switches its crawling on.
     StartsNextRefresh,
     // Extractable.
     UrlPatternNotApplicable,
@@ -146,14 +123,8 @@ pub enum SourceBlocker {
 impl SourceBlocker {
     /// Every blocker by priority: by phase, and within a phase from "nothing works" to "partly
     /// works".
-    pub const ALL: [Self; 38] = [
-        Self::Disqualified,
-        Self::NotAnEshop,
-        Self::NotAnAntiqueShop,
+    pub const ALL: [Self; 32] = [
         Self::ShopClosed,
-        Self::QualificationUndecided,
-        Self::AwaitingQualification,
-        Self::OutOfScope,
         Self::BotProtection,
         Self::RefusesCrawler,
         Self::LoginRequired,
@@ -189,14 +160,8 @@ impl SourceBlocker {
 
     pub const fn phase(self) -> SourcePhase {
         match self {
-            Self::Disqualified
-            | Self::NotAnEshop
-            | Self::NotAnAntiqueShop
-            | Self::ShopClosed
-            | Self::QualificationUndecided
-            | Self::AwaitingQualification
-            | Self::OutOfScope => SourcePhase::AntiqueShop,
-            Self::BotProtection
+            Self::ShopClosed
+            | Self::BotProtection
             | Self::RefusesCrawler
             | Self::LoginRequired
             | Self::RobotsDisallowed
@@ -233,13 +198,7 @@ impl SourceBlocker {
     /// The serialized name, which the source list's filters accept.
     pub const fn as_str(self) -> &'static str {
         match self {
-            Self::Disqualified => "disqualified",
-            Self::NotAnEshop => "not_an_eshop",
-            Self::NotAnAntiqueShop => "not_an_antique_shop",
             Self::ShopClosed => "shop_closed",
-            Self::QualificationUndecided => "qualification_undecided",
-            Self::AwaitingQualification => "awaiting_qualification",
-            Self::OutOfScope => "out_of_scope",
             Self::BotProtection => "bot_protection",
             Self::RefusesCrawler => "refuses_crawler",
             Self::LoginRequired => "login_required",
@@ -284,7 +243,7 @@ impl SourceBlocker {
 
 impl QueryValue for SourceBlocker {
     const VALUES: &'static [(&'static str, Self)] = &{
-        let mut values = [("", Self::Disqualified); Self::ALL.len()];
+        let mut values = [("", Self::ShopClosed); Self::ALL.len()];
         let mut index = 0;
         while index < Self::ALL.len() {
             values[index] = (Self::ALL[index].as_str(), Self::ALL[index]);
@@ -298,8 +257,6 @@ impl QueryValue for SourceBlocker {
 /// answers.
 pub const fn label_blocker(label: SourceLabel) -> SourceBlocker {
     match label {
-        SourceLabel::NotAnEshop => SourceBlocker::NotAnEshop,
-        SourceLabel::NotAnAntiqueShop => SourceBlocker::NotAnAntiqueShop,
         SourceLabel::ShopClosed => SourceBlocker::ShopClosed,
         SourceLabel::BotProtection => SourceBlocker::BotProtection,
         SourceLabel::LoginRequired => SourceBlocker::LoginRequired,
@@ -401,13 +358,11 @@ mod tests {
 
     #[test]
     fn should_put_each_label_kind_and_circuit_in_the_phase_of_the_question_it_answers() {
-        use SourcePhase::{AntiqueShop, Extractable, Live, Reachable};
+        use SourcePhase::{Extractable, Live, Reachable};
         for (label, phase) in SourceLabel::ALL.map(|label| {
             let phase = match label {
-                SourceLabel::NotAnEshop
-                | SourceLabel::NotAnAntiqueShop
-                | SourceLabel::ShopClosed => AntiqueShop,
-                SourceLabel::BotProtection
+                SourceLabel::ShopClosed
+                | SourceLabel::BotProtection
                 | SourceLabel::LoginRequired
                 | SourceLabel::RobotsDisallowed => Reachable,
                 _ => Extractable,

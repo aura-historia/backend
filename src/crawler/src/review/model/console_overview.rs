@@ -128,7 +128,7 @@ pub struct HourlyCrawlRuns {
     pub sources: i64,
 }
 
-/// All ListingSources narrowed through the four [phases](SourcePhase) to the live ones, those
+/// All ListingSources narrowed through the three [phases](SourcePhase) to the live ones, those
 /// without a blocker. Each source is counted at the first phase it fails, under its primary
 /// blocker, so each phase's blockers sum to the sources it blocks, and those it passes are the
 /// `total` of the next phase.
@@ -136,8 +136,8 @@ pub struct HourlyCrawlRuns {
 pub struct SourceFunnel {
     /// Every ListingSource.
     pub total: i64,
-    /// The four phases in order.
-    pub phases: [PhaseCounts; 4],
+    /// The three phases in order.
+    pub phases: [PhaseCounts; 3],
     /// How well the URL-pattern and product-schema approach works on the sources that reached the
     /// Extractable phase.
     pub approach: ApproachQuality,
@@ -473,15 +473,8 @@ mod tests {
                 crawl_runs_by_hour,
             },
             funnel: SourceFunnel {
-                total: 120,
+                total: 60,
                 phases: [
-                    phase(
-                        SourcePhase::AntiqueShop,
-                        120,
-                        60,
-                        SourceBlocker::Disqualified,
-                        60,
-                    ),
                     phase(
                         SourcePhase::Reachable,
                         60,
@@ -595,9 +588,8 @@ mod tests {
                     "crawls_finished_24h": 30, "crawl_runs_by_hour": null
                 },
                 "funnel": {
-                    "total": 120,
+                    "total": 60,
                     "phases": [
-                        { "phase": "antique_shop", "total": 120, "passed": 60, "blockers": [{ "blocker": "disqualified", "sources": 60, "affected": 62, "parked": 1 }] },
                         { "phase": "reachable", "total": 60, "passed": 42, "blockers": [{ "blocker": "bot_protection", "sources": 18, "affected": 20, "parked": 1 }] },
                         { "phase": "extractable", "total": 42, "passed": 30, "blockers": [{ "blocker": "no_url_pattern", "sources": 12, "affected": 14, "parked": 1 }] },
                         { "phase": "live", "total": 30, "passed": 22, "blockers": [{ "blocker": "rate_limited", "sources": 8, "affected": 10, "parked": 1 }] }
