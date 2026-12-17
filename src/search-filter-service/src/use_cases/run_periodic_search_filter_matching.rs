@@ -1574,7 +1574,7 @@ mod tests {
 
     use crate::ports::{
         ExistingSearchFilterMatchReadError, PeriodicSearchFilterMatchingRunLease,
-        PeriodicSearchFilterProgressLockOutcome, SearchFilterMatchPersistOutcome,
+        PeriodicSearchFilterProgressLockOutcome,
     };
     use crate::test_digests::TestDigests;
     use application::transaction::TransactionError;
@@ -2024,25 +2024,23 @@ mod tests {
             _: OffsetDateTime,
         ) -> Result<crate::ports::SearchFilterMatchBatchPersistResult, SearchFilterMatchWriteError>
         {
-            self.insert_all_if_absent(matches).await
-        }
-
-        async fn insert_if_absent(
-            &mut self,
-            product_match: &SearchFilterProductListingMatch,
-        ) -> Result<SearchFilterMatchPersistOutcome, SearchFilterMatchWriteError> {
             let mut state =
                 self.0
                     .lock()
                     .map_err(|_| SearchFilterMatchWriteError::WriteFailed {
                         source: box_error(std::io::Error::other("test mutex poisoned")),
                     })?;
-            state.match_writer_calls += 1;
-            if !state.existing.insert(product_match.product_listing_id) {
-                return Ok(SearchFilterMatchPersistOutcome::AlreadyExists);
+            let mut result = crate::ports::SearchFilterMatchBatchPersistResult::default();
+            for product_match in matches {
+                state.match_writer_calls += 1;
+                if state.existing.insert(product_match.product_listing_id) {
+                    state.persisted.push(product_match.clone());
+                    result.inserted += 1;
+                } else {
+                    result.already_exists += 1;
+                }
             }
-            state.persisted.push(product_match.clone());
-            Ok(SearchFilterMatchPersistOutcome::Inserted)
+            Ok(result)
         }
     }
 

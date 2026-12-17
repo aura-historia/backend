@@ -146,7 +146,7 @@ mod tests {
 
         assert!(matches!(
             templates.render(
-                EmailTemplateType::SearchFilterMatch,
+                EmailTemplateType::WatchlistUpdatePrice,
                 EmailLanguage::En,
                 &json!({})
             ),
@@ -172,9 +172,6 @@ mod tests {
             "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
             "home_url": "https://aura-historia.com/en",
             "watchlist_url": "https://aura-historia.com/en/me/watchlist",
-            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "search_filter_id": "a1b2c3d4",
-            "search_filter_name": "Art Nouveau",
             "old_availability": "Available",
             "new_availability": "In stock",
             "old_price": "100,00 €",
@@ -285,6 +282,8 @@ mod tests {
             "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
             "title": "Bronze Vase",
             "image_url": image_url,
+            "price": null,
+            "availability": null,
             "searches": [{ "id": "f1", "name": "Art Nouveau", "url": "https://aura-historia.com/en/me/search-filter/f1" }],
         })
     }
@@ -409,6 +408,69 @@ mod tests {
         Ok(())
     }
 
+    /// A digest card names the listing's price and availability between its title and its
+    /// provider, and draws neither the row nor a stray separator for what the listing lacks.
+    #[test]
+    fn should_show_the_price_and_availability_of_a_digest_card_only_when_it_has_them()
+    -> Result<(), Box<dyn std::error::Error>> {
+        const PRICE: &str = "<strong style=\"font-weight:600;\">4.800,00 €</strong>";
+        const SEPARATOR: &str = "&middot; </span>";
+        const FACTS_ROW: &str = "font-size:15px;line-height:1.4;color:#170D0E;padding-bottom:8px;";
+        const AVAILABILITY: &str =
+            "<span style=\"font-size:13px;color:#6B5E58;\">Reserviert</span>";
+        let mut handlebars = Handlebars::new();
+        handlebars.set_strict_mode(true);
+        for language in ["de", "en", "es", "fr", "it"] {
+            let (path, template) = digest_template(language)?;
+            let render = |price: Option<&str>, availability: Option<&str>| {
+                let mut card = digest_card("Aster Antiques", false, None);
+                card["price"] = json!(price);
+                card["availability"] = json!(availability);
+                render_template(&handlebars, &template, &digest_data(vec![card]))
+            };
+
+            let both = render(Some("4.800,00 €"), Some("Reserviert"))?;
+            let title = both.find("Bronze Vase</div></a>").ok_or("title")?;
+            let price = both.find(PRICE).ok_or("price")?;
+            let separator = both.find(SEPARATOR).ok_or("separator")?;
+            let availability = both.find(AVAILABILITY).ok_or("availability")?;
+            let provider = both.find("Aster Antiques").ok_or("provider")?;
+            assert!(
+                title < price
+                    && price < separator
+                    && separator < availability
+                    && availability < provider,
+                "{path} does not order title, price, availability and provider"
+            );
+
+            let price_only = render(Some("4.800,00 €"), None)?;
+            assert!(both.contains(FACTS_ROW), "{path} lacks the facts row");
+            assert!(price_only.contains(PRICE), "{path} lacks the price");
+            assert!(
+                !price_only.contains(SEPARATOR),
+                "{path} draws a separator without availability"
+            );
+
+            let availability_only = render(None, Some("Reserviert"))?;
+            assert!(
+                availability_only.contains(AVAILABILITY),
+                "{path} lacks the availability"
+            );
+            assert!(
+                !availability_only.contains(SEPARATOR)
+                    && !availability_only.contains("font-weight:600"),
+                "{path} draws a separator or price without a price"
+            );
+
+            let neither = render(None, None)?;
+            assert!(
+                !neither.contains(FACTS_ROW),
+                "{path} draws an empty facts row"
+            );
+        }
+        Ok(())
+    }
+
     /// Delivery data for the single listing templates, with the listing's photo URL.
     fn product_data(image_url: Option<&str>) -> Value {
         json!({
@@ -420,9 +482,6 @@ mod tests {
             "product_listing_url": "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
             "home_url": "https://aura-historia.com/en",
             "watchlist_url": "https://aura-historia.com/en/me/watchlist",
-            "search_filter_url": "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "search_filter_id": "a1b2c3d4",
-            "search_filter_name": "Art Nouveau",
             "old_availability": "Available",
             "new_availability": "In stock",
             "old_price": "100,00 €",
@@ -436,17 +495,7 @@ mod tests {
         required_markers: &'static [&'static str],
     }
 
-    fn product_listing_template_contracts() -> [ProductListingTemplateContract; 15] {
-        const SEARCH_FILTER_MARKERS: &[&str] = &[
-            "Ada",
-            "Aster Antiques",
-            "Bronze Vase",
-            "https://images.example.test/bronze-vase.jpg",
-            "https://aura-historia.com/en/products/bronze-vase-a1b2c3",
-            "https://aura-historia.com/en\"",
-            "https://aura-historia.com/en/me/search-filter/a1b2c3d4",
-            "Art Nouveau",
-        ];
+    fn product_listing_template_contracts() -> [ProductListingTemplateContract; 10] {
         const AVAILABILITY_MARKERS: &[&str] = &[
             "Ada",
             "Aster Antiques",
@@ -471,31 +520,6 @@ mod tests {
         ];
 
         [
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/de.mjml",
-                template: include_str!("../../../mjml/search-filter/match/de.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/en.mjml",
-                template: include_str!("../../../mjml/search-filter/match/en.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/es.mjml",
-                template: include_str!("../../../mjml/search-filter/match/es.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/fr.mjml",
-                template: include_str!("../../../mjml/search-filter/match/fr.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
-            ProductListingTemplateContract {
-                path: "mjml/search-filter/match/it.mjml",
-                template: include_str!("../../../mjml/search-filter/match/it.mjml"),
-                required_markers: SEARCH_FILTER_MARKERS,
-            },
             ProductListingTemplateContract {
                 path: "mjml/watchlist/product-update/availability/de.mjml",
                 template: include_str!(

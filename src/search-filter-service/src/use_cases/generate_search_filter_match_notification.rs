@@ -394,19 +394,22 @@ async fn create_notification(
                     title: (!product.titles.is_empty()).then_some(product.titles),
                     image: product.image.map(|image| image.url().clone()),
                     content_policy,
+                    price: product.pricing.price,
+                    availability: product.availability,
                     url: product.url,
                     view_link: product.view_link,
                 },
                 user_search_filter_name: match_source.search_filter_name,
             },
         ),
-        external_delivery: if match_source.external_delivery_requested {
-            match match_source.matching_run_end {
-                Some(run_end) => ExternalDeliveryRequest::SavedSearchDigest { run_end },
-                None => ExternalDeliveryRequest::Requested,
-            }
-        } else {
-            ExternalDeliveryRequest::None
+        // A match is emailed only inside its run's digest; a match without a run notifies in-app
+        // only, because no individual email exists for it (and the database fences one out).
+        external_delivery: match (
+            match_source.external_delivery_requested,
+            match_source.matching_run_end,
+        ) {
+            (true, Some(run_end)) => ExternalDeliveryRequest::SavedSearchDigest { run_end },
+            _ => ExternalDeliveryRequest::None,
         },
     };
     let mut outcomes = notifications.create_many(&[notification]).await.map_err(
@@ -493,6 +496,7 @@ mod tests {
         listing_lifecycle::ListingLifecycle,
         product_listing::ProductListingPricing,
         product_listing_image::ProductListingImage,
+        product_listing_price::ProductListingPrice,
         product_listing_slug_id::ProductListingSlugId,
         source_listing_id::SourceListingId,
     };
@@ -516,6 +520,8 @@ mod tests {
         commits: usize,
         notification_commit_counts: Vec<usize>,
         notification_content_policies: Vec<Option<ContentPolicyDecision>>,
+        notification_external_deliveries: Vec<ExternalDeliveryRequest>,
+        notification_listing_facts: Vec<(Option<ProductListingPrice>, Option<ListingAvailability>)>,
         content_assessment_reads: usize,
     }
 
@@ -736,6 +742,21 @@ mod tests {
             if let Ok(mut state) = self.0.lock() {
                 let commits = state.commits;
                 state.notification_commit_counts.push(commits);
+                state.notification_external_deliveries.extend(
+                    notifications
+                        .iter()
+                        .map(|notification| notification.external_delivery),
+                );
+                state
+                    .notification_listing_facts
+                    .extend(notifications.iter().filter_map(|notification| {
+                        match notification.notification.content() {
+                            NotificationContent::SearchFilter { snapshot, .. } => {
+                                Some((snapshot.price, snapshot.availability))
+                            }
+                            _ => None,
+                        }
+                    }));
                 state
                     .notification_content_policies
                     .extend(notifications.iter().filter_map(|notification| {
@@ -885,6 +906,129 @@ mod tests {
         assert_eq!(
             vec![Some(ContentPolicyDecision::Allowed)],
             state.notification_content_policies
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_request_email_only_inside_the_digest_of_the_matching_run()
+    -> Result<(), Box<dyn Error>> {
+        let run_end = OffsetDateTime::UNIX_EPOCH + time::Duration::days(1);
+        let cases = [
+            (
+                Some(run_end),
+                true,
+                ExternalDeliveryRequest::SavedSearchDigest { run_end },
+            ),
+            (Some(run_end), false, ExternalDeliveryRequest::None),
+            (None, true, ExternalDeliveryRequest::None),
+            (None, false, ExternalDeliveryRequest::None),
+        ];
+        for (matching_run_end, external_delivery_requested, expected) in cases {
+            let state = Arc::new(Mutex::new(State::default()));
+            let (command, mut match_source, product) = sources()?;
+            match_source.matching_run_end = matching_run_end;
+            match_source.external_delivery_requested = external_delivery_requested;
+            let handler = GenerateSearchFilterMatchNotificationHandler::new(
+                TestUnitOfWork(Arc::clone(&state)),
+                MatchSources::Found(Some(match_source)),
+                ProductListingSources(Some(product)),
+                Tiers,
+                content_assessments(
+                    &state,
+                    ContentAssessmentOutcome::Found(Some(ContentPolicyDecision::Allowed)),
+                ),
+                Notifications(Arc::clone(&state)),
+                TestDigests::default(),
+            );
+
+            handler.execute(command).await?;
+
+            let state = state
+                .lock()
+                .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
+            assert_eq!(
+                vec![expected],
+                state.notification_external_deliveries,
+                "run end {matching_run_end:?}, email requested {external_delivery_requested}"
+            );
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_snapshot_the_price_and_availability_the_listing_had_when_it_matched()
+    -> Result<(), Box<dyn Error>> {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (command, match_source, mut product) = sources()?;
+        let price = ProductListingPrice::Monetary(money::Price::new(
+            money::MonetaryAmount::from(480_000_u64),
+            money::Currency::Eur,
+        ));
+        product.pricing.price = Some(price);
+        product.availability = Some(ListingAvailability::Reserved);
+        let handler = GenerateSearchFilterMatchNotificationHandler::new(
+            TestUnitOfWork(Arc::clone(&state)),
+            MatchSources::Found(Some(match_source)),
+            ProductListingSources(Some(product)),
+            Tiers,
+            content_assessments(
+                &state,
+                ContentAssessmentOutcome::Found(Some(ContentPolicyDecision::Allowed)),
+            ),
+            Notifications(Arc::clone(&state)),
+            TestDigests::default(),
+        );
+
+        handler.execute(command).await?;
+
+        let state = state
+            .lock()
+            .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
+        assert_eq!(
+            vec![(Some(price), Some(ListingAvailability::Reserved))],
+            state.notification_listing_facts
+        );
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn should_leave_the_price_empty_when_the_listing_only_has_an_estimate()
+    -> Result<(), Box<dyn Error>> {
+        let state = Arc::new(Mutex::new(State::default()));
+        let (command, match_source, mut product) = sources()?;
+        product.pricing = ProductListingPricing {
+            price: None,
+            price_estimate_min: Some(money::Price::new(
+                money::MonetaryAmount::from(100_000_u64),
+                money::Currency::Eur,
+            )),
+            price_estimate_max: Some(money::Price::new(
+                money::MonetaryAmount::from(150_000_u64),
+                money::Currency::Eur,
+            )),
+        };
+        let handler = GenerateSearchFilterMatchNotificationHandler::new(
+            TestUnitOfWork(Arc::clone(&state)),
+            MatchSources::Found(Some(match_source)),
+            ProductListingSources(Some(product)),
+            Tiers,
+            content_assessments(
+                &state,
+                ContentAssessmentOutcome::Found(Some(ContentPolicyDecision::Allowed)),
+            ),
+            Notifications(Arc::clone(&state)),
+            TestDigests::default(),
+        );
+
+        handler.execute(command).await?;
+
+        let state = state
+            .lock()
+            .map_err(|_| std::io::Error::other("test mutex poisoned"))?;
+        assert_eq!(
+            vec![(None, Some(ListingAvailability::Available))],
+            state.notification_listing_facts
         );
         Ok(())
     }

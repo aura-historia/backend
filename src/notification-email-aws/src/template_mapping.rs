@@ -1,4 +1,5 @@
 use localization::Language;
+use money::NumberFormat;
 
 use notification_core::{
     notification::{
@@ -62,6 +63,23 @@ impl EmailLanguage {
         }
     }
 
+    /// How this language writes the digits of an amount. The French group separator is a
+    /// no-break space so that an amount never wraps inside its digits.
+    const fn number_format(self) -> NumberFormat {
+        let (group_separator, decimal_separator, minimum_grouping_digits) = match self {
+            Self::De | Self::It => (".", ",", 1),
+            Self::En => (",", ".", 1),
+            Self::Fr => ("\u{a0}", ",", 1),
+            // Spanish leaves four-digit numbers whole: 1234,50 but 12.345,50.
+            Self::Es => (".", ",", 2),
+        };
+        NumberFormat {
+            group_separator,
+            decimal_separator,
+            minimum_grouping_digits,
+        }
+    }
+
     const fn as_str(self) -> &'static str {
         match self {
             Self::De => "de",
@@ -77,7 +95,6 @@ impl EmailLanguage {
 pub(crate) enum EmailTemplateType {
     WatchlistUpdatePrice,
     WatchlistUpdateAvailability,
-    SearchFilterMatch,
     SavedSearchDigest,
     PartnershipApplicationApproval,
     PartnershipApplicationRejection,
@@ -88,10 +105,9 @@ pub(crate) enum EmailTemplateType {
 }
 
 impl EmailTemplateType {
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 9] = [
         Self::WatchlistUpdatePrice,
         Self::WatchlistUpdateAvailability,
-        Self::SearchFilterMatch,
         Self::SavedSearchDigest,
         Self::PartnershipApplicationApproval,
         Self::PartnershipApplicationRejection,
@@ -102,29 +118,35 @@ impl EmailTemplateType {
     ];
 }
 
-pub(crate) const fn template_type(content: &NotificationContent) -> EmailTemplateType {
+pub(crate) const fn template_type(content: &NotificationContent) -> Option<EmailTemplateType> {
     match content {
         NotificationContent::Watchlist {
             change: NotificationWatchlistChange::PriceChange { .. },
             ..
-        } => EmailTemplateType::WatchlistUpdatePrice,
-        NotificationContent::Watchlist { .. } => EmailTemplateType::WatchlistUpdateAvailability,
-        NotificationContent::SearchFilter { .. } => EmailTemplateType::SearchFilterMatch,
+        } => Some(EmailTemplateType::WatchlistUpdatePrice),
+        NotificationContent::Watchlist { .. } => {
+            Some(EmailTemplateType::WatchlistUpdateAvailability)
+        }
+        // A match of a matching run is emailed only inside a digest, which a database fence
+        // enforces, so no template renders a search-filter match on its own.
+        NotificationContent::SearchFilter { .. } => None,
         NotificationContent::PartnershipApplication {
             decision: PartnershipApplicationDecision::Approved,
             ..
-        } => EmailTemplateType::PartnershipApplicationApproval,
+        } => Some(EmailTemplateType::PartnershipApplicationApproval),
         NotificationContent::PartnershipApplication { .. } => {
-            EmailTemplateType::PartnershipApplicationRejection
+            Some(EmailTemplateType::PartnershipApplicationRejection)
         }
     }
 }
 
 /// The template a delivery to a user account renders: the digest template for a saved-search
-/// digest, otherwise the one its notification content selects.
-pub(crate) fn user_template_type(source: &UserNotificationDeliverySource) -> EmailTemplateType {
+/// digest, otherwise the one its notification content selects, if it has one.
+pub(crate) fn user_template_type(
+    source: &UserNotificationDeliverySource,
+) -> Option<EmailTemplateType> {
     if source.saved_search_digest.is_some() {
-        EmailTemplateType::SavedSearchDigest
+        Some(EmailTemplateType::SavedSearchDigest)
     } else {
         template_type(&source.content)
     }
@@ -135,7 +157,6 @@ pub(crate) const fn template_directory(template_type: EmailTemplateType) -> &'st
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "watchlist/product-update/price",
         EmailTemplateType::WatchlistUpdateAvailability => "watchlist/product-update/availability",
-        EmailTemplateType::SearchFilterMatch => "search-filter/match",
         EmailTemplateType::SavedSearchDigest => "search-filter/digest",
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application/approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application/rejection",
@@ -159,7 +180,6 @@ pub(crate) const fn ses_template_tag_value(template_type: EmailTemplateType) -> 
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "WATCHLIST_UPDATE_PRICE",
         EmailTemplateType::WatchlistUpdateAvailability => "WATCHLIST_UPDATE_AVAILABILITY",
-        EmailTemplateType::SearchFilterMatch => "SEARCH_FILTER_MATCH",
         EmailTemplateType::SavedSearchDigest => "SAVED_SEARCH_DIGEST",
         EmailTemplateType::PartnershipApplicationApproval => "PARTNERSHIP_APPLICATION_APPROVAL",
         EmailTemplateType::PartnershipApplicationRejection => "PARTNERSHIP_APPLICATION_REJECTION",
@@ -179,7 +199,6 @@ pub(crate) const fn sender_name(template_type: EmailTemplateType) -> &'static st
         | EmailTemplateType::WatchlistUpdateAvailability => {
             "Watchlist Notification | Aura Historia"
         }
-        EmailTemplateType::SearchFilterMatch => "Search Filter Notification | Aura Historia",
         EmailTemplateType::SavedSearchDigest => "Saved Search Digest | Aura Historia",
         EmailTemplateType::PartnershipApplicationApproval
         | EmailTemplateType::PartnershipApplicationRejection => {
@@ -205,7 +224,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "Die Verfügbarkeit eines Artikels auf deiner Merkliste hat sich geändert"
             }
-            EmailTemplateType::SearchFilterMatch => "Neuer Treffer für deinen Suchfilter",
             EmailTemplateType::PartnershipApplicationApproval => "Partnerschaftsantrag genehmigt",
             EmailTemplateType::PartnershipApplicationRejection => {
                 "Update zu deinem Partnerschaftsantrag"
@@ -227,9 +245,6 @@ pub(crate) const fn subject(
             }
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilité d’un article de votre liste de souhaits a changé"
-            }
-            EmailTemplateType::SearchFilterMatch => {
-                "Nouveau résultat pour votre filtre de recherche"
             }
             EmailTemplateType::PartnershipApplicationApproval => "Demande de partenariat approuvée",
             EmailTemplateType::PartnershipApplicationRejection => {
@@ -253,7 +268,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilidad de un artículo de tu lista de deseos ha cambiado"
             }
-            EmailTemplateType::SearchFilterMatch => "Nuevo resultado para tu filtro de búsqueda",
             EmailTemplateType::PartnershipApplicationApproval => "Solicitud de asociación aprobada",
             EmailTemplateType::PartnershipApplicationRejection => {
                 "Actualización de tu solicitud de asociación"
@@ -274,7 +288,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "La disponibilità di un articolo nella tua lista dei desideri è cambiata"
             }
-            EmailTemplateType::SearchFilterMatch => "Nuovo risultato per il tuo filtro di ricerca",
             EmailTemplateType::PartnershipApplicationApproval => {
                 "Richiesta di partnership approvata"
             }
@@ -295,7 +308,6 @@ pub(crate) const fn subject(
             EmailTemplateType::WatchlistUpdateAvailability => {
                 "Your watchlist item's availability changed"
             }
-            EmailTemplateType::SearchFilterMatch => "New search filter match",
             EmailTemplateType::PartnershipApplicationApproval => "Partnership application approved",
             EmailTemplateType::PartnershipApplicationRejection => "Partnership application update",
             EmailTemplateType::ContentNoticeReceipt => "We have received your notice",
@@ -322,7 +334,6 @@ const fn utm_campaign(template_type: EmailTemplateType) -> &'static str {
     match template_type {
         EmailTemplateType::WatchlistUpdatePrice => "watchlist-update-price",
         EmailTemplateType::WatchlistUpdateAvailability => "watchlist-update-availability",
-        EmailTemplateType::SearchFilterMatch => "search-filter-match",
         EmailTemplateType::SavedSearchDigest => "saved-search-digest",
         EmailTemplateType::PartnershipApplicationApproval => "partnership-application-approval",
         EmailTemplateType::PartnershipApplicationRejection => "partnership-application-rejection",
@@ -404,17 +415,24 @@ impl<'a> FrontendLinks<'a> {
     }
 }
 
-/// The template variables of a delivery to a user account. Its web app links carry the UTM
-/// parameters of the same email kind that [`user_template_type`] selects for rendering.
+/// The template variables of a delivery to a user account, `None` when no template renders its
+/// content ([`user_template_type`]). Its web app links carry the UTM parameters of the same
+/// email kind that [`user_template_type`] selects for rendering.
 pub(crate) fn template_data(
     source: &UserNotificationDeliverySource,
     email_language: EmailLanguage,
     first_name: Option<&str>,
     frontend_origin: &str,
-) -> Value {
-    let links = FrontendLinks::new(frontend_origin, email_language, user_template_type(source));
+) -> Option<Value> {
+    let links = FrontendLinks::new(frontend_origin, email_language, user_template_type(source)?);
     if let Some(digest) = &source.saved_search_digest {
-        return digest_template_data(source, digest, email_language, first_name, links);
+        return Some(digest_template_data(
+            source,
+            digest,
+            email_language,
+            first_name,
+            links,
+        ));
     }
     let localized = source
         .content
@@ -425,7 +443,7 @@ pub(crate) fn template_data(
             .partner_listing_source_ids
             .contains(&listing_source_id)
     };
-    match localized {
+    Some(match localized {
         LocalizedNotificationContent::Watchlist {
             snapshot, change, ..
         } => {
@@ -462,27 +480,7 @@ pub(crate) fn template_data(
             data["watchlist_url"] = json!(links.watchlist());
             add_recipient_data(data, first_name, links)
         }
-        LocalizedNotificationContent::SearchFilter {
-            snapshot,
-            user_search_filter_id,
-            user_search_filter_name,
-            ..
-        } => {
-            let mut data = product_template_data(
-                links,
-                snapshot.listing_source_name.to_string(),
-                is_partner(snapshot.listing_source_id),
-                &snapshot.product_listing_title_slug_id,
-                snapshot.title.map(|title| title.payload.to_string()),
-                presented_image_url(source, snapshot.image, snapshot.content_policy),
-            );
-            let search_filter_id = user_search_filter_id.to_string();
-            data["search_filter_url"] = json!(links.search_filter(&search_filter_id));
-            data["search_filter_id"] = json!(search_filter_id);
-            data["search_filter_name"] = json!(user_search_filter_name.to_string());
-            data["notification_type"] = json!("search_filter_match");
-            add_recipient_data(data, first_name, links)
-        }
+        LocalizedNotificationContent::SearchFilter { .. } => return None,
         LocalizedNotificationContent::PartnershipApplication {
             snapshot, decision, ..
         } => add_recipient_data(
@@ -499,7 +497,7 @@ pub(crate) fn template_data(
             first_name,
             links,
         ),
-    }
+    })
 }
 
 /// The listing image an email may show: none when the listing's content policy hides its images
@@ -591,6 +589,10 @@ fn digest_template_data(
                         snapshot.title.map(|title| title.payload.to_string()),
                         presented_image_url(source, snapshot.image, snapshot.content_policy),
                     );
+                    card["price"] = json!(price_text(snapshot.price, language));
+                    card["availability"] = json!(snapshot.availability.and_then(|availability| {
+                        noteworthy_availability_text(availability, language.as_language())
+                    }));
                     card["searches"] = json!([]);
                     card
                 });
@@ -642,11 +644,13 @@ fn product_template_data(
 
 fn price_text(price: Option<ProductListingPrice>, language: EmailLanguage) -> Option<String> {
     price.map(|price| match price {
-        ProductListingPrice::Monetary(price) => price.format_human_readable(),
+        ProductListingPrice::Monetary(price) => price.format(language.number_format()),
+        // The left-to-right mark keeps a right-to-left currency symbol from pulling the dash and
+        // the second amount into its run.
         ProductListingPrice::Range(range) => format!(
-            "{} – {}",
-            range.min().format_human_readable(),
-            range.max().format_human_readable()
+            "{}\u{200e} – {}",
+            range.min().format(language.number_format()),
+            range.max().format(language.number_format())
         ),
         ProductListingPrice::OnRequest => match language {
             EmailLanguage::De => "Preis auf Anfrage",
@@ -657,6 +661,28 @@ fn price_text(price: Option<ProductListingPrice>, language: EmailLanguage) -> Op
         }
         .to_owned(),
     })
+}
+
+/// The availability a saved-search alert names. A listing that is plainly available is what a
+/// reader expects and needs no line, and one that cannot be bought is not discovered at all, so
+/// only the states that change how the reader can get the piece are worth the space.
+fn noteworthy_availability_text(
+    availability: ListingAvailability,
+    language: Language,
+) -> Option<&'static str> {
+    match availability {
+        ListingAvailability::LimitedAvailability
+        | ListingAvailability::Reserved
+        | ListingAvailability::BackOrder
+        | ListingAvailability::MadeToOrder
+        | ListingAvailability::PreOrder
+        | ListingAvailability::PreSale => Some(availability_text(availability, language)),
+        ListingAvailability::Available
+        | ListingAvailability::InStock
+        | ListingAvailability::Unavailable
+        | ListingAvailability::OutOfStock
+        | ListingAvailability::SoldOut => None,
+    }
 }
 
 fn availability_text(availability: ListingAvailability, language: Language) -> &'static str {
@@ -744,29 +770,21 @@ fn availability_text(availability: ListingAvailability, language: Language) -> &
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::test_support::rendered_hrefs;
+    use crate::test_support::{rendered_hrefs, source};
     use domain_primitives::event_id::EventId;
-    use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
+    use listing_source_core::{ListingSourceId, ListingSourceName};
     use localization::Language;
     use money::{Currency, MonetaryAmount, Price};
-    use notification_core::notification_id::NotificationId;
-    use notification_core::{
-        notification::{
-            NotificationContent, NotificationWatchlistChange, ProductListingNotificationSnapshot,
-        },
-        notification_delivery::{NotificationDeliveryChannel, NotificationDeliveryTargetKey},
-        notification_delivery_id::NotificationDeliveryId,
+    use notification_core::notification::{
+        NotificationContent, NotificationWatchlistChange, ProductListingNotificationSnapshot,
     };
-    use notification_service::{
-        ports::notification_delivery_repository::UserNotificationDeliverySource,
-        presentation::NotificationPresentationPreferences,
-    };
+    use notification_service::ports::notification_delivery_repository::UserNotificationDeliverySource;
     use product_listing_core::{
         content_policy::{ContentPolicyDecision, SensitiveContentCategory},
         listing_availability::ListingAvailability,
         product_listing_id::ProductListingId,
+        product_listing_price::PriceRange,
         product_listing_slug_id::ProductListingSlugId,
-        source_listing_id::SourceListingId,
     };
     use rstest::rstest;
     use std::{
@@ -774,9 +792,18 @@ mod tests {
         fs,
     };
     use url::Url;
-    use user_core::user_id::UserId;
 
     const STAGE_ORIGIN: &str = "https://stage.aura-historia.com";
+
+    fn rendered_data(
+        source: &UserNotificationDeliverySource,
+        email_language: EmailLanguage,
+        first_name: Option<&str>,
+        frontend_origin: &str,
+    ) -> Value {
+        template_data(source, email_language, first_name, frontend_origin)
+            .expect("a template renders this content")
+    }
 
     /// `url` with the UTM query the contract gives `campaign`, written out in full.
     fn tagged(url: &str, campaign: &str) -> String {
@@ -829,7 +856,7 @@ mod tests {
                 members,
             },
         );
-        let data = template_data(
+        let data = rendered_data(
             &source,
             EmailLanguage::En,
             Some("<img src=x>"),
@@ -851,14 +878,14 @@ mod tests {
             .reverse();
         assert_eq!(
             data,
-            template_data(
+            rendered_data(
                 &source,
                 EmailLanguage::En,
                 Some("<img src=x>"),
                 STAGE_ORIGIN
             )
         );
-        let german = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+        let german = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
         assert_eq!("Deutscher Titel", german["listings"][0]["title"]);
         let sensitive = source.saved_search_digest.as_mut().unwrap();
         for member in &mut sensitive.members {
@@ -869,7 +896,7 @@ mod tests {
             }
         }
         assert!(
-            template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN)["listings"]
+            rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN)["listings"]
                 .as_array()
                 .unwrap()
                 .iter()
@@ -988,14 +1015,6 @@ mod tests {
         "La disponibilità di un articolo nella tua lista dei desideri è cambiata"
     )]
     #[case(
-        EmailTemplateType::SearchFilterMatch,
-        "Neuer Treffer für deinen Suchfilter",
-        "New search filter match",
-        "Nouveau résultat pour votre filtre de recherche",
-        "Nuevo resultado para tu filtro de búsqueda",
-        "Nuovo risultato per il tuo filtro di ricerca"
-    )]
-    #[case(
         EmailTemplateType::PartnershipApplicationApproval,
         "Partnerschaftsantrag genehmigt",
         "Partnership application approved",
@@ -1066,10 +1085,6 @@ mod tests {
     #[case(
         EmailTemplateType::WatchlistUpdateAvailability,
         "Watchlist Notification | Aura Historia"
-    )]
-    #[case(
-        EmailTemplateType::SearchFilterMatch,
-        "Search Filter Notification | Aura Historia"
     )]
     #[case(
         EmailTemplateType::SavedSearchDigest,
@@ -1160,7 +1175,7 @@ mod tests {
         #[case] expected_image_url: Option<&str>,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let source = source(consent, content_policy)?;
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(expected_image_url, data["image_url"].as_str());
         Ok(())
@@ -1182,7 +1197,7 @@ mod tests {
         };
         snapshot.image = Some(Url::parse(image)?);
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(expected_image_url), data["image_url"].as_str());
         Ok(())
@@ -1192,7 +1207,7 @@ mod tests {
     fn should_link_only_to_aura_historia_and_include_first_name_in_template_data()
     -> Result<(), Box<dyn std::error::Error>> {
         let source = source(false, None)?;
-        let data = template_data(&source, EmailLanguage::En, Some("Ada"), STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, Some("Ada"), STAGE_ORIGIN);
 
         assert_eq!(
             Some(
@@ -1237,7 +1252,7 @@ mod tests {
         let mut source = source(false, None)?;
         source.presentation_preferences.language = Language::Zh;
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, email_language, None, STAGE_ORIGIN);
 
         assert_eq!(Some("Available"), data["old_availability"].as_str());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1258,7 +1273,7 @@ mod tests {
             new_availability: Some(ListingAvailability::InStock),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert!(data["old_availability"].is_null());
         assert_eq!(Some("In stock"), data["new_availability"].as_str());
@@ -1291,14 +1306,14 @@ mod tests {
         ]));
 
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(&source, email_language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, email_language, None, STAGE_ORIGIN);
 
         assert_eq!(Some("English title"), data["title"].as_str());
         Ok(())
     }
 
     #[rstest]
-    #[case(Currency::Eur, "10,00 €", "9,00 €")]
+    #[case(Currency::Eur, "10.00 €", "9.00 €")]
     #[case(Currency::Usd, "$10.00", "$9.00")]
     fn should_format_watchlist_prices_in_their_source_currency(
         #[case] currency: Currency,
@@ -1316,10 +1331,61 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(900_u64), currency).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(expected_old_price), data["old_price"].as_str());
         assert_eq!(Some(expected_new_price), data["new_price"].as_str());
+        Ok(())
+    }
+
+    #[rstest]
+    #[case(EmailLanguage::De, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::En, Currency::Eur, 123_456_789, "1,234,567.89 €")]
+    #[case(
+        EmailLanguage::Fr,
+        Currency::Eur,
+        123_456_789,
+        "1\u{a0}234\u{a0}567,89 €"
+    )]
+    #[case(EmailLanguage::Es, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::It, Currency::Eur, 123_456_789, "1.234.567,89 €")]
+    #[case(EmailLanguage::En, Currency::Usd, 480_000, "$4,800.00")]
+    #[case(EmailLanguage::De, Currency::Usd, 480_000, "$4.800,00")]
+    #[case(EmailLanguage::De, Currency::Eur, 99_999, "999,99 €")]
+    #[case(EmailLanguage::Es, Currency::Eur, 123_450, "1234,50 €")]
+    #[case(EmailLanguage::Es, Currency::Eur, 1_234_500, "12.345,00 €")]
+    #[case(EmailLanguage::It, Currency::Eur, 123_450, "1.234,50 €")]
+    #[case(EmailLanguage::En, Currency::Jpy, 1_500_000, "¥1,500,000")]
+    fn should_write_prices_with_the_digit_conventions_of_the_email_language(
+        #[case] language: EmailLanguage,
+        #[case] currency: Currency,
+        #[case] amount: u64,
+        #[case] expected: &str,
+    ) {
+        let price = Price::new(MonetaryAmount::from(amount), currency);
+
+        assert_eq!(
+            Some(expected.to_owned()),
+            price_text(Some(price.into()), language)
+        );
+    }
+
+    /// The symbols of AED and SAR are right-to-left runs after the amount. Without a mark, the
+    /// `–` between a range's ends and the digits after it resolve as right-to-left, and the
+    /// bidirectional algorithm reorders the second end ahead of the first symbol.
+    #[test]
+    fn should_keep_the_ends_of_a_right_to_left_currency_range_in_reading_order()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let range = ProductListingPrice::Range(PriceRange::from_amounts(
+            Currency::Aed,
+            100_000_u64,
+            150_000_u64,
+        )?);
+
+        assert_eq!(
+            Some("1,000.00 د.إ\u{200e} – 1,500.00 د.إ".to_owned()),
+            price_text(Some(range), EmailLanguage::En)
+        );
         Ok(())
     }
 
@@ -1344,7 +1410,7 @@ mod tests {
             new_price: Some(ProductListingPrice::OnRequest),
         };
 
-        let data = template_data(&source, language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, language, None, STAGE_ORIGIN);
 
         assert!(data["old_price"].is_null());
         assert_eq!(Some(expected), data["new_price"].as_str());
@@ -1372,10 +1438,13 @@ mod tests {
             ),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
 
-        assert_eq!(Some("1200,00 €"), data["old_price"].as_str());
-        assert_eq!(Some("1000,00 € – 1500,00 €"), data["new_price"].as_str());
+        assert_eq!(Some("1.200,00 €"), data["old_price"].as_str());
+        assert_eq!(
+            Some("1.000,00 €\u{200e} – 1.500,00 €"),
+            data["new_price"].as_str()
+        );
         Ok(())
     }
 
@@ -1393,10 +1462,10 @@ mod tests {
             new_price: Some(Price::new(MonetaryAmount::from(0_u64), Currency::Eur).into()),
         };
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert!(data["old_price"].is_null());
-        assert_eq!(Some("0,00 €"), data["new_price"].as_str());
+        assert_eq!(Some("0.00 €"), data["new_price"].as_str());
         Ok(())
     }
 
@@ -1415,7 +1484,7 @@ mod tests {
             source.partner_listing_source_ids = HashSet::from([listing_source_id]);
         }
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         assert_eq!(Some(partner), data["listing_source_partner"].as_bool());
         Ok(())
@@ -1450,7 +1519,7 @@ mod tests {
             },
         );
 
-        let data = template_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, EmailLanguage::En, None, STAGE_ORIGIN);
 
         let mut flags = data["listings"]
             .as_array()
@@ -1461,6 +1530,103 @@ mod tests {
         flags.sort();
         assert_eq!(vec![Some(false), Some(true)], flags);
         Ok(())
+    }
+
+    #[test]
+    fn should_show_the_price_and_noteworthy_availability_of_each_digest_card()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let mut source = source(false, None)?;
+        let NotificationContent::Watchlist { snapshot, .. } = source.content.clone() else {
+            return Err("fixture is not a watchlist notification".into());
+        };
+        let member = |name: &str,
+                      price: Option<ProductListingPrice>,
+                      availability: Option<ListingAvailability>|
+         -> Result<NotificationContent, Box<dyn std::error::Error>> {
+            Ok(NotificationContent::SearchFilter {
+                origin_event_id: EventId::new(),
+                product_listing_id: ProductListingId::new(),
+                user_search_filter_id:
+                    search_filter_core::user_search_filter_id::UserSearchFilterId::new(),
+                snapshot: ProductListingNotificationSnapshot {
+                    listing_source_name: ListingSourceName::try_from(name)?,
+                    price,
+                    availability,
+                    ..snapshot.clone()
+                },
+                user_search_filter_name: "Art Nouveau".into(),
+            })
+        };
+        source.saved_search_digest = Some(
+            notification_service::saved_search_digest::SavedSearchEmailDigest {
+                digest_id: notification_core::saved_search_digest_id::SavedSearchDigestId::new(),
+                window_end: time::OffsetDateTime::UNIX_EPOCH,
+                members: vec![
+                    member(
+                        "Reserved",
+                        Some(Price::new(MonetaryAmount::from(480_000_u64), Currency::Eur).into()),
+                        Some(ListingAvailability::Reserved),
+                    )?,
+                    member(
+                        "Plainly available",
+                        Some(ProductListingPrice::OnRequest),
+                        Some(ListingAvailability::Available),
+                    )?,
+                    member("Nothing stated", None, None)?,
+                    member(
+                        "Without price",
+                        None,
+                        Some(ListingAvailability::LimitedAvailability),
+                    )?,
+                ],
+            },
+        );
+
+        let data = rendered_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
+
+        let facts = data["listings"]
+            .as_array()
+            .ok_or("digest listings")?
+            .iter()
+            .map(|card| {
+                (
+                    card["listing_source_name"].as_str().unwrap_or_default(),
+                    (card["price"].as_str(), card["availability"].as_str()),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        assert_eq!(
+            HashMap::from([
+                ("Reserved", (Some("4.800,00 €"), Some("Reserviert"))),
+                ("Plainly available", (Some("Preis auf Anfrage"), None)),
+                ("Nothing stated", (None, None)),
+                ("Without price", (None, Some("Begrenzt verfügbar"))),
+            ]),
+            facts
+        );
+        Ok(())
+    }
+
+    #[rstest]
+    #[case(ListingAvailability::LimitedAvailability, Some("Limited availability"))]
+    #[case(ListingAvailability::Reserved, Some("Reserved"))]
+    #[case(ListingAvailability::BackOrder, Some("Backorder"))]
+    #[case(ListingAvailability::MadeToOrder, Some("Made to order"))]
+    #[case(ListingAvailability::PreOrder, Some("Pre-order"))]
+    #[case(ListingAvailability::PreSale, Some("Presale"))]
+    #[case(ListingAvailability::Available, None)]
+    #[case(ListingAvailability::InStock, None)]
+    #[case(ListingAvailability::Unavailable, None)]
+    #[case(ListingAvailability::OutOfStock, None)]
+    #[case(ListingAvailability::SoldOut, None)]
+    fn should_name_only_the_availability_that_changes_how_a_piece_can_be_had(
+        #[case] availability: ListingAvailability,
+        #[case] expected: Option<&str>,
+    ) {
+        assert_eq!(
+            expected,
+            noteworthy_availability_text(availability, Language::En)
+        );
     }
 
     #[test]
@@ -1535,7 +1701,6 @@ mod tests {
         EmailTemplateType::WatchlistUpdateAvailability,
         "watchlist-update-availability"
     )]
-    #[case(EmailTemplateType::SearchFilterMatch, "search-filter-match")]
     #[case(EmailTemplateType::SavedSearchDigest, "saved-search-digest")]
     #[case(
         EmailTemplateType::PartnershipApplicationApproval,
@@ -1612,7 +1777,7 @@ mod tests {
             decision: PartnershipApplicationDecision::Approved,
         };
 
-        let data = template_data(&source, language, None, STAGE_ORIGIN);
+        let data = rendered_data(&source, language, None, STAGE_ORIGIN);
 
         assert_eq!(
             Some(tagged(expected, "partnership-application-approval").as_str()),
@@ -1622,90 +1787,26 @@ mod tests {
     }
 
     #[test]
-    fn should_link_search_filter_matches_to_the_localized_search_filter()
+    fn should_render_no_template_for_a_search_filter_match_outside_a_digest()
     -> Result<(), Box<dyn std::error::Error>> {
         let mut source = source(false, None)?;
         let NotificationContent::Watchlist { snapshot, .. } = source.content.clone() else {
             panic!("fixture")
         };
-        let filter_id = search_filter_core::user_search_filter_id::UserSearchFilterId::new();
         source.content = NotificationContent::SearchFilter {
             origin_event_id: EventId::new(),
             product_listing_id: ProductListingId::new(),
-            user_search_filter_id: filter_id,
+            user_search_filter_id:
+                search_filter_core::user_search_filter_id::UserSearchFilterId::new(),
             snapshot,
             user_search_filter_name: "Art Nouveau".into(),
         };
 
-        let data = template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN);
-
+        assert_eq!(None, user_template_type(&source));
         assert_eq!(
-            Some(
-                tagged(
-                    &format!("https://stage.aura-historia.com/de/me/search-filter/{filter_id}"),
-                    "search-filter-match"
-                )
-                .as_str()
-            ),
-            data["search_filter_url"].as_str()
-        );
-        assert_eq!(
-            Some(
-                tagged(
-                    "https://stage.aura-historia.com/de/products/antique-vase-a1b2c3",
-                    "search-filter-match"
-                )
-                .as_str()
-            ),
-            data["product_listing_url"].as_str()
+            None,
+            template_data(&source, EmailLanguage::De, None, STAGE_ORIGIN)
         );
         Ok(())
-    }
-
-    fn source(
-        show_unassessed_or_sensitive_content: bool,
-        content_policy: Option<ContentPolicyDecision>,
-    ) -> Result<UserNotificationDeliverySource, Box<dyn std::error::Error>> {
-        Ok(UserNotificationDeliverySource {
-            saved_search_digest: None,
-            notification_delivery_id: NotificationDeliveryId::new(),
-            source_id: notification_service::ports::notification_delivery_repository::NotificationDeliverySourceId::Notification(NotificationId::new()),
-            user_id: UserId::new(),
-            channel: NotificationDeliveryChannel::Email,
-            target_key: NotificationDeliveryTargetKey::primary(),
-            content: NotificationContent::Watchlist {
-                origin_event_id: EventId::new(),
-                product_listing_id: ProductListingId::new(),
-                snapshot: ProductListingNotificationSnapshot {
-                    listing_source_id: ListingSourceId::new(),
-                    source_listing_id: SourceListingId::try_from("source-product")
-                        .unwrap_or_else(|error| panic!("valid source listing ID: {error}")),
-                    listing_source_slug_id: ListingSourceSlugId::raw("test-source")
-                        .unwrap_or_else(|error| panic!("valid test listing source slug: {error}")),
-                    product_listing_title_slug_id: ProductListingSlugId::raw("antique-vase-a1b2c3")
-                        .unwrap_or_else(|error| {
-                            panic!("valid product listing title slug: {error}")
-                        }),
-                    listing_source_name: ListingSourceName::try_from("Test Listing Source")
-                        .unwrap_or_else(|error| {
-                            panic!("invalid test listing source name: {error}")
-                        }),
-                    title: None,
-                    image: Some(Url::parse("https://shop.example/image.jpg")?),
-                    content_policy,
-                    url: Url::parse("https://shop.example/product")?,
-                    view_link: listing_source_core::ViewLink::non_affiliate(Url::parse("https://aura-historia.example/product")?),
-                },
-                change: NotificationWatchlistChange::AvailabilityChange {
-                    old_availability: Some(ListingAvailability::Available),
-                    new_availability: Some(ListingAvailability::InStock),
-                },
-            },
-            presentation_preferences: NotificationPresentationPreferences {
-                language: Language::En,
-                show_unassessed_or_sensitive_content,
-            },
-            partner_listing_source_ids: HashSet::new(),
-        })
     }
 }

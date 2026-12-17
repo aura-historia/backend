@@ -266,9 +266,18 @@ impl SesNotificationChannelSender {
         source: &UserNotificationDeliverySource,
         first_name: Option<&str>,
     ) -> Result<RenderedEmail, NotificationChannelSendError> {
-        let template_type = user_template_type(source);
         let email_language = EmailLanguage::resolve(source.presentation_preferences.language);
-        let data = template_data(source, email_language, first_name, &self.frontend_origin);
+        let (Some(template_type), Some(data)) = (
+            user_template_type(source),
+            template_data(source, email_language, first_name, &self.frontend_origin),
+        ) else {
+            return Err(NotificationChannelSendError::Permanent {
+                code: "EMAIL_CONTENT_UNSUPPORTED",
+                source: box_error(std::io::Error::other(
+                    "no email template renders this notification",
+                )),
+            });
+        };
         self.render(template_type, email_language, &data)
     }
 
@@ -871,6 +880,55 @@ mod tests {
             sent_delivery(SendEmailOutput::builder().message_id(receipt).build())?
         );
         Ok(())
+    }
+
+    /// A saved-search match outside a digest has no email, so its delivery must end instead of
+    /// retrying or being sent as something else.
+    #[test]
+    fn should_fail_permanently_when_no_template_renders_the_notification() {
+        use notification_core::notification::NotificationContent;
+        use std::{
+            future::Future,
+            task::{Context, Poll, Waker},
+        };
+
+        let (sender, _) = capturing_sender("aura-historia-dev-email");
+        let mut source = crate::test_support::source(false, None).expect("fixture");
+        let NotificationContent::Watchlist {
+            origin_event_id,
+            product_listing_id,
+            snapshot,
+            ..
+        } = source.content.clone()
+        else {
+            panic!("fixture is not a watchlist notification");
+        };
+        source.content = NotificationContent::SearchFilter {
+            origin_event_id,
+            product_listing_id,
+            user_search_filter_id:
+                search_filter_core::user_search_filter_id::UserSearchFilterId::new(),
+            snapshot,
+            user_search_filter_name: "Art Nouveau".into(),
+        };
+
+        let mut render = Box::pin(sender.render_for_user(&source, None));
+        // Rendering never suspends, so one poll completes it.
+        let Poll::Ready(Err(error)) = render
+            .as_mut()
+            .poll(&mut Context::from_waker(Waker::noop()))
+        else {
+            panic!("rendering must fail without a template");
+        };
+
+        assert_eq!(
+            "notification channel send failed permanently: EMAIL_CONTENT_UNSUPPORTED",
+            error.to_string()
+        );
+        assert!(matches!(
+            error,
+            NotificationChannelSendError::Permanent { source, .. } if source.downcast_ref::<std::io::Error>().is_some()
+        ));
     }
 
     #[test]
