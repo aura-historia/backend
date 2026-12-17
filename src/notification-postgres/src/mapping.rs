@@ -66,7 +66,7 @@ pub(crate) enum NotificationMappingError {
     #[error("notification payload is invalid")]
     InvalidPayload(#[source] serde_json::Error),
     #[error("notification payload contains an invalid value")]
-    InvalidPayloadValue,
+    InvalidPayloadValue(#[source] BoxError),
     #[error("notification content policy is invalid")]
     InvalidContentPolicy,
     #[error("notification source columns do not match its kind")]
@@ -77,6 +77,12 @@ pub(crate) enum NotificationMappingError {
     InvalidObjectId(#[source] domain_primitives::object_id::ObjectIdError),
     #[error("notification rehydration failed")]
     Rehydrate(#[source] notification_core::notification::RehydrateNotificationError),
+}
+
+impl NotificationMappingError {
+    fn invalid_payload_value(source: impl std::error::Error + Send + Sync + 'static) -> Self {
+        Self::InvalidPayloadValue(box_error(source))
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -472,9 +478,9 @@ impl TryFrom<PartnershipApplicationNotificationSnapshotV1>
     ) -> Result<Self, Self::Error> {
         Ok(Self {
             party_name: PartyName::try_from(snapshot.party_name)
-                .map_err(|_| NotificationMappingError::InvalidPayloadValue)?,
+                .map_err(NotificationMappingError::invalid_payload_value)?,
             listing_source_name: ListingSourceName::try_from(snapshot.listing_source_name)
-                .map_err(|_| NotificationMappingError::InvalidPayloadValue)?,
+                .map_err(NotificationMappingError::invalid_payload_value)?,
             image: snapshot.image,
         })
     }
@@ -689,7 +695,7 @@ fn price_from_data(
         }
         PersistedProductListingPrice::Range { currency, min, max } => ProductListingPrice::Range(
             PriceRange::from_amounts(domain_currency(currency), min, max)
-                .map_err(|_| NotificationMappingError::InvalidPayloadValue)?,
+                .map_err(NotificationMappingError::invalid_payload_value)?,
         ),
         PersistedProductListingPrice::OnRequest => ProductListingPrice::OnRequest,
     })
@@ -822,7 +828,9 @@ pub(crate) fn mapping_error(error: NotificationMappingError) -> BoxError {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use listing_source_core::{ListingSourceId, ListingSourceName, ListingSourceSlugId};
+    use listing_source_core::{
+        ListingSourceId, ListingSourceName, ListingSourceNameError, ListingSourceSlugId,
+    };
     use localization::Language;
     use money::{Currency, MonetaryAmount};
     use notification_core::notification::{
@@ -830,7 +838,8 @@ mod tests {
     };
     use notification_core::notification_id::NotificationId;
     use partnership_core::partnership_application_id::PartnershipApplicationId;
-    use party_core::party_name::PartyName;
+    use party_core::party_name::{PartyName, PartyNameError};
+    use product_listing_core::product_listing_price::PriceRangeError;
     use product_listing_core::source_listing_id::SourceListingId;
     use time::OffsetDateTime;
     use user_core::user_id::UserId;
@@ -1190,7 +1199,7 @@ mod tests {
             ProductListingNotificationSnapshot::try_from(serde_json::from_value::<
                 ProductListingNotificationSnapshotV1,
             >(descending)?),
-            Err(NotificationMappingError::InvalidPayloadValue)
+            Err(NotificationMappingError::InvalidPayloadValue(_))
         ));
         Ok(())
     }
@@ -1544,8 +1553,61 @@ mod tests {
 
         assert!(matches!(
             price_from_data(persisted),
-            Err(NotificationMappingError::InvalidPayloadValue)
+            Err(NotificationMappingError::InvalidPayloadValue(_))
         ));
+        Ok(())
+    }
+
+    #[test]
+    fn should_keep_the_cause_of_a_rejected_persisted_price_range()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let persisted = serde_json::from_value(
+            serde_json::json!({"type": "RANGE", "currency": "EUR", "min": 150_000, "max": 100_000}),
+        )?;
+
+        let error = price_from_data(persisted)
+            .err()
+            .ok_or("a descending range must be rejected")?;
+
+        assert!(matches!(
+            std::error::Error::source(&error)
+                .and_then(|cause| cause.downcast_ref::<PriceRangeError>()),
+            Some(PriceRangeError::NotAscending)
+        ));
+        Ok(())
+    }
+
+    #[test]
+    fn should_keep_the_cause_of_a_rejected_persisted_partnership_name()
+    -> Result<(), Box<dyn std::error::Error>> {
+        for (field, causes_blank_name) in [("party_name", true), ("listing_source_name", false)] {
+            let mut persisted = serde_json::json!({
+                "party_name": "Party",
+                "listing_source_name": "Source",
+                "image": null
+            });
+            persisted[field] = serde_json::json!("  ");
+
+            let error =
+                PartnershipApplicationNotificationSnapshot::try_from(serde_json::from_value::<
+                    PartnershipApplicationNotificationSnapshotV1,
+                >(persisted)?)
+                .err()
+                .ok_or("a blank name must be rejected")?;
+
+            let cause = std::error::Error::source(&error).ok_or("the cause must be kept")?;
+            if causes_blank_name {
+                assert!(matches!(
+                    cause.downcast_ref::<PartyNameError>(),
+                    Some(PartyNameError::Blank)
+                ));
+            } else {
+                assert!(matches!(
+                    cause.downcast_ref::<ListingSourceNameError>(),
+                    Some(ListingSourceNameError::Blank)
+                ));
+            }
+        }
         Ok(())
     }
 
