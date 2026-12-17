@@ -26,16 +26,6 @@ impl SearchFilterMatchWriterFactory<SqlxTransaction> for SqlxSearchFilterMatchWr
 impl SearchFilterMatchWriter for SqlxSearchFilterMatchWriter<'_> {
     async fn insert_for_run(
         &mut self,
-        matches: &[SearchFilterProductListingMatch],
-        end: time::OffsetDateTime,
-    ) -> Result<SearchFilterMatchBatchPersistResult, SearchFilterMatchWriteError> {
-        self.insert_batch(matches, end).await
-    }
-}
-
-impl SqlxSearchFilterMatchWriter<'_> {
-    async fn insert_batch(
-        &mut self,
         product_matches: &[SearchFilterProductListingMatch],
         run_end: time::OffsetDateTime,
     ) -> Result<SearchFilterMatchBatchPersistResult, SearchFilterMatchWriteError> {
