@@ -1,9 +1,9 @@
 {
-  "run": "2026-12-16-at-07",
-  "verifiedAt": "2026-12-16T15:03:00.044954Z",
+  "run": "2026-12-17-at-03",
+  "verifiedAt": "2026-12-17T07:42:18.779113Z",
   "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-12-16T15:03:00.044954Z",
+  "fullVerifiedAt": "2026-12-17T07:42:18.779113Z",
   "dealersCheckedThisRun": 0,
   "dealersReused": 0,
   "counts": {
@@ -19,8 +19,8 @@
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 6855,
-    "listingSources": 6921
+    "parties": 6882,
+    "listingSources": 6949
   },
   "paidDataSpendUsd": 0.0,
   "checks": [

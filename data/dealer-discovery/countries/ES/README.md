@@ -4,6 +4,40 @@ Owner: Spain (ES) continuous discovery goal, started 2026-11-01. Research and AP
 
 [Ledger](dealers.jsonl) records evidence and API mutation journals. The [index](index.tsv) shows current decisions, the [frontier](frontier.jsonl) holds queued leads and component follow-ups, [searches](searches.jsonl) records sample yields, and [verification](verification.json) records live readbacks. Follow the [discovery skill](../../../../.agents/skills/discover-antique-dealers/SKILL.md).
 
+## 2026-12-17 regional and specialist follow-up
+
+Spain has **229 verified listing sources across 228 Parties**, with **270 locations**, **181 inspected logos**, **183 identified platforms** and **142 delivery profiles**. The ledger records **1,144 exclusions** and **236 deferrals**. The public map counts **207 monitored dealers**. The two rounds used **USD 0** in paid data, with **USD 1.12** recorded cumulatively. [Live verification](verification.json)
+
+| Round | Leads | Known eligible | New eligible | Ineligible | Unresolved | Live ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Specialist books, vintage timepieces, decorative antiques and Bilbao fair exhibitors | 100 | 18 | 0 | 55 | 27 | 247 |
+| Coastal specialists, Aragón and historic paper and silver | 34 | 7 | 0 | 17 | 10 | 247 |
+
+The samples cover 133 distinct leads. The live ceiling remains **247**, with a working range of **230–265** and **92.7%** onboarded coverage. Relojería Conde moved from deferred to excluded after its own catalogue became accessible and showed chiefly current watches and jewellery. Antigüedades Maturén and Almoneda Altamira still need reachable first-party inventory. Howards Antiques has a verified operator and native priced entries. Its latest published product updates date to March 2024, and current stock activity and the dated majority need a stronger signal. [Search samples](searches.jsonl) · [Frontier](frontier.jsonl)
+
+**Bolívar Old Prints** has a verified delivery profile with worldwide standard and express service across four zones, working-day handling and transit estimates, and published free standard shipping thresholds. Collection links to the verified gallery at Carrer de València 226, 08007 Barcelona, with a premises point. Pickup is free after the readiness email. The ledger records the base charges and the €5 surcharge on paid orders containing a piece at least 80 cm on its longest side. The profile uses checkout-calculated prices for paid shipping and leaves dispatch origin unspecified. [Spanish shipping policy](https://bolivaroldprints.com/reembolso_devoluciones/) · [English shipping policy](https://bolivaroldprints.com/en/shipping-and-returns/) · [Gallery](https://bolivaroldprints.com/contacto/)
+
+## 2026-12-16 specialist catalogue review
+
+Spain has **229 verified listing sources across 228 Parties**, with **270 locations**, **181 inspected logos**, **183 identified platforms** and **141 delivery profiles**. The ledger records **1,112 exclusions** and **230 deferrals**. The public map counts **207 monitored dealers**. The round used **USD 0** in paid data, with **USD 1.12** recorded cumulatively. [Live verification](verification.json)
+
+The round reviewed 65 distinct leads and found two new eligible sources, 11 known eligible, 38 ineligible and 14 unresolved. The live ceiling rose from **246 to 247**, with a working range of **230–265**. Onboarded coverage is **92.7%**. The strongest unresolved catalogues need a verified contracting seller or more precise stock dates. [Search sample](searches.jsonl) · [Frontier](frontier.jsonl)
+
+- **Ritual Curious** offers 12 available antique pieces in its November catalogue, including 11 with fixed prices. Its verified Sant Cugat del Vallès address, postcode 08198, is for correspondence. Delivery and collection terms remain unverified. Its related David Serra gallery uses the same legal operator. [November catalogue](https://ritualcurious.com/wp-content/uploads/2026/11/Ritual_Curious_43_act2-1.pdf) · [Contact](https://ritualcurious.com/contacto)
+- **Llibreria Antiquària Els Gnoms** lists 25,190 catalogue entries dated before 1970. Its verified business premises are in Sedó, Lleida, postcode 25212. The geocoder returned no matching postcode candidate for a premises point. The delivery profile records buyer-paid shipping, with destinations, rates and collection unverified. [Catalogue](https://elsgnoms.com/busqueda.php) · [Premises](https://www.elsgnoms.com/Casa/Casa_Magarola.htm) · [Ordering and shipping](https://elsgnoms.com/ficha.php?ref=57332)
+
+## 2026-12-16 regional and textile follow-up
+
+Spain has **227 verified listing sources across 226 Parties**, with **268 locations**, **180 inspected logos**, **182 identified platforms** and **140 delivery profiles**. The ledger records **1,090 exclusions** and **223 deferrals**. The public map counts **207 monitored dealers**. The round used **USD 0** in paid data, with **USD 1.12** recorded cumulatively.
+
+The round screened 106 distinct leads, including three additions, 29 known eligible, 45 ineligible and 29 unresolved. The live ceiling rose from **244 to 246**, with a working range of **230–265**. Onboarded coverage is **92.3%** of the estimate. Architectural salvage produced reachable catalogues, including the current site for Antigüedades Chelo, but their period mix or current item availability kept them deferred. [Search sample](searches.jsonl) · [Frontier](frontier.jsonl)
+
+- **Arte Brocante** offers original pieces by direct enquiry, including a nineteenth-century candelabrum and a 1950s valve radio. Its Fene office is verified for correspondence. Delivery and collection are arranged with the seller, with destinations and collection location unconfirmed. [Catalogue](https://artebrocante.es/tienda/) · [Delivery and collection](https://artebrocante.es/contacto/)
+- **Mantones del Sur** sells antique textiles from Chiclana de la Frontera. Its appointment premises and legal address are separate. The delivery profile records worldwide shipping and the published free-shipping thresholds. Below-threshold charges and the exact boundary gaps are preserved in the ledger. [Catalogue](https://mantonesdelsur.com/) · [Delivery terms](https://mantonesdelsur.com/terminos-y-condiciones/)
+- **Mantones Antiguos** offers original textiles through direct item enquiries and ships throughout Spain. Its Lebrija address is verified for correspondence. The same operator's wider Tradicionalia catalogue needs a stock-overlap and eligibility review before considering a second source. [Catalogue](https://mantonesantiguos.com/) · [Shipping](https://mantonesantiguos.com/contacto/) · [Related catalogue](https://mantonesantiguos.com/tradicionalia-y-mantones-antiguos/)
+
+PostalesAntiguas.com now publishes third-party seller terms. Tesoros Literarios routes all sampled purchases from its own catalogue to Todocoleccion. Both managed sources have web crawling configured and are flagged for eligibility review in the frontier. [PostalesAntiguas seller terms](https://postalesantiguas.com/condiciones-venta) · [Tesoros Literarios catalogue](https://tesorosliterarios.com/coleccion/)
+
 ## 2026-12-16 specialist follow-up
 
 Spain has **224 verified listing sources across 223 Parties**, with **264 locations**, **178 inspected logos**, **179 identified platforms** and **137 delivery profiles**. The ledger records **1,079 exclusions** and **210 deferrals**. The public map counts **207 monitored dealers**. The round used **USD 0** in paid data, with **USD 1.12** recorded cumulatively.

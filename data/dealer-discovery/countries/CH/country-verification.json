@@ -1,31 +1,31 @@
 {
-  "run": "2026-12-16-ch-r6",
-  "checkedAt": "2026-12-16T14:45:09.916166Z",
+  "run": "2026-12-17-ch-r15",
+  "checkedAt": "2026-12-17T07:43:32.325908Z",
   "scope": "ROOT_AND_HOSTED_COUNTRY",
   "status": "VERIFIED",
   "verified": true,
   "countryComplete": true,
   "ledgerCounts": {
-    "parties": 243,
-    "listingSources": 247,
-    "locations": 290,
-    "logos": 175,
-    "identifiedPlatforms": 197,
-    "deliveryProfiles": 146,
-    "excluded": 628,
-    "deferred": 236
+    "parties": 247,
+    "listingSources": 251,
+    "locations": 294,
+    "logos": 177,
+    "identifiedPlatforms": 200,
+    "deliveryProfiles": 147,
+    "excluded": 707,
+    "deferred": 265
   },
   "liveIngestionCounts": {
-    "emptyIngestionMethods": 14,
+    "emptyIngestionMethods": 18,
     "ingestionConfigured": 233
   },
   "catalogueCounts": {
-    "dealerSources": 273,
+    "dealerSources": 277,
     "monitoredDealerSources": 259,
     "knownLegacyMarketplaceSources": 0,
     "estimatedEligibleDealers": 300
   },
-  "rootFullVerifiedAt": "2026-12-16T14:45:03.237329Z",
+  "rootFullVerifiedAt": "2026-12-17T07:43:24.915507Z",
   "hostedResources": [
     {
       "domain": "degussa.com",
@@ -39,10 +39,19 @@
         "WEB_CRAWL"
       ],
       "verified": true,
-      "verifiedAt": "2026-12-16T14:45:09.590672Z",
+      "verifiedAt": "2026-12-17T07:43:32.106176Z",
       "observationDigest": "0ff772592359dfe89d389d48199d7a7e43301472b14ef940d3fd795ebdfcc349"
     }
   ],
+  "latestAdditionVerification": {
+    "run": "2026-12-17-ch-r13",
+    "domain": "piano-perrenoud.ch",
+    "listingSourceId": "ls_01ma1d9z45eqvsvqv10q53cf5g",
+    "locationId": "ploc_01ma1d9zare23vc5p1cd3b3acm",
+    "geocodingPrecision": "PREMISES",
+    "deliveryProfile": false,
+    "ingestionMethods": []
+  },
   "verificationLimitations": [
     "Readback proves stored facts and selected defaults for the managed sources. The public Swiss catalogue also includes sources from earlier runs and other ledger owners."
   ],

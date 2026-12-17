@@ -1,51 +1,48 @@
 {
   "schemaVersion": 1,
-  "run": "2026-12-16-be-08",
-  "observedAt": "2026-12-16T14:38:57.352011Z",
+  "run": "2026-12-17-be-11",
+  "observedAt": "2026-12-17T07:06:33.169411Z",
   "counts": {
-    "parties": 203,
-    "listingSources": 204,
-    "locations": 234,
-    "logos": 113,
-    "identifiedPlatforms": 137,
-    "deliveryProfiles": 102,
-    "emptyIngestionMethods": 204,
+    "parties": 209,
+    "listingSources": 210,
+    "locations": 240,
+    "logos": 115,
+    "identifiedPlatforms": 141,
+    "deliveryProfiles": 105,
+    "emptyIngestionMethods": 210,
     "ingestionConfigured": 0,
-    "excluded": 617,
-    "deferred": 192
+    "excluded": 620,
+    "deferred": 213
   },
-  "verification": "PASSED_INCREMENTAL",
+  "verification": "PASSED_FULL",
   "paidDataSpendUsd": 1.12,
   "paidDataSpendThisRunUsd": 0,
   "blockers": [],
   "countryCoverage": "NEAR_CEILING",
   "estimatedEligibleDealers": 215,
   "estimatedRange": [
-    205,
+    209,
     230
   ],
-  "verifiedEligibleOwnSiteOperators": 203,
-  "addedOperators": 4,
-  "newExclusions": 4,
-  "newDeferrals": 7,
+  "verifiedEligibleOwnSiteOperators": 209,
+  "addedOperators": 2,
+  "resolvedPriorDeferrals": 1,
+  "newExclusions": 2,
+  "newDeferrals": 8,
   "reconfirmedDeferrals": 0,
-  "newDeliveryProfiles": 2,
-  "newLocations": 4,
-  "newPremisesPrecisionPoints": 4,
+  "newDeliveryProfiles": 1,
+  "newLocations": 2,
+  "newPremisesPrecisionPoints": 2,
   "newCorrespondenceOnlyLocations": 0,
   "shippingEnrichmentGaps": [
     {
-      "domain": "arduinen-hoekje.be",
-      "reason": "PUBLISHED_TERMS_UNVERIFIED"
+      "domain": "iletaitunemontre.be",
+      "reason": "UNRESOLVED_GEOGRAPHIC_EMBARGO_EXCLUSIONS_AND_FREE_DELIVERY_SCOPE"
     },
     {
-      "domain": "palmyreantiquites.com",
-      "reason": "PUBLISHED_TERMS_UNVERIFIED"
-    },
-    {
-      "domain": "galleryk7.com",
-      "reason": "DESTINATIONS_UNSPECIFIED"
+      "domain": "phonograph.be",
+      "reason": "CURRENT_PUBLISHED_TERMS_UNVERIFIED"
     }
   ],
-  "description": "Regional architectural, decorative arts and rare-book searches added four own-site dealers, bringing verified eligible own-site coverage to 203 of an estimated 215. All 12 ledgers audited. The incremental checkpoint verified four new sources, two shipping or collection profiles and four addresses pinned at premises precision."
+  "description": "Historical watch and mechanical-music research added two dealers, including one previously deferred operator, bringing verified eligible own-site coverage to 209 of an estimated 215. All 12 ledgers audited. A full live readback verified all current Belgian sources, including one new shipping profile and two new premises-precision address points."
 }

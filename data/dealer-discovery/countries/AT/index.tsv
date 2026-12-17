@@ -14,8 +14,9 @@ agora.co.at	EXCLUDED				2026-11-26T15:42:18.629192Z	NO_INSPECTABLE_ONLINE_STOCK	
 agraritaeten-shop.com	EXCLUDED				2026-11-25T15:13:52.782754Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.agraritaeten-shop.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 ahrer.info	EXCLUDED				2026-11-25T15:11:27.778590Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://ahrer.info/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 aichholzer.wien	DEFERRED				2026-11-25T15:01:06.129306Z	PRIMARY_DNS_UNAVAILABLE		https://aichholzer.wien/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-aida-graz.at	DEFERRED				2026-11-25T15:04:15.943631Z	QUALIFYING_CURRENT_STOCK_NOT_INSPECTABLE		https://aida-graz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+aida-graz.at	DEFERRED				2026-12-16T20:18:00.610047Z	QUALIFYING_CURRENT_STOCK_NOT_INSPECTABLE		https://www.aida-graz.at/verkauf/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 alexisbrune-gallery.com	EXCLUDED				2026-11-26T09:56:50.527242Z	CONTEMPORARY_ART		https://alexisbrune-gallery.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+alexwatches.at	DEFERRED				2026-12-17T07:19:23.252106Z	CURRENT_STOCK_NOT_INSPECTABLE		https://alexwatches.at/alle-uhren	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 alfonswalde.com	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART	shop.alfonswalde.com	https://alfonswalde.com/produkt-kategorie/originalwerke/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 alisonn.at	EXCLUDED				2026-11-25T15:14:14.156491Z	CONTEMPORARY_ART		https://www.alisonn.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 alkove.at	EXCLUDED				2026-11-26T19:21:36.846705Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		http://www.alkove.at	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -87,6 +88,7 @@ antikbazar.at	DEFERRED				2026-11-25T15:05:40.436357Z	PRIMARY_DNS_UNAVAILABLE		h
 antikcenter.at	EXCLUDED				2026-11-26T19:21:36.581631Z	BUSINESS_CARD_NO_INSPECTABLE_STOCK		https://www.antikcenter.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antike-kacheloefen.at	ADDED	JIMDO	ls_01m8bjh49webjavjy171dx8e1d	pty_01m8bjh49teatrhadyqnzr1kak	2026-11-26T09:21:05.737833Z			https://www.antike-kacheloefen.at/kollektion/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antike-moebel.at	ADDED	WORDPRESS	ls_01m6gg5tfsejgajesf0d2rdjbe	pty_01m6gg5td6ebctbdfjyq7pvwww	2026-11-03T10:44:47.215695Z			https://www.antike-moebel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+antike-uhren.at	DEFERRED				2026-12-17T07:42:09.702896Z	PRIMARY_MAINTENANCE_NO_CATALOGUE		https://www.antike-uhren.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikebaustoffe.at	EXCLUDED				2026-11-26T15:00:11.552180Z	NEW_GOODS_MIX		https://www.antikebaustoffe.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikegger.at	DEFERRED				2026-12-16T15:02:51.216684Z	EXISTING_LIVE_SOURCE_RECONCILIATION		https://www.antikegger.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikes-flucher.at	ADDED	WOOCOMMERCE	ls_01m6gjd0e4emt8x1zhah58c83j	pty_01m6gjd0dneba94xts2hzv6h7p	2026-11-03T11:23:39.757807Z			https://www.antikes-flucher.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -95,6 +97,7 @@ antikes.at	EXCLUDED				2026-11-25T15:16:26.632476Z	ALIAS_OF_KNOWN_DOMAIN		https:
 antikesallerart.jimdofree.com	DEFERRED				2026-11-25T15:11:28.068763Z	CURRENT_STOCK_NOT_INSPECTABLE		https://antikesallerart.jimdofree.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikesbringtgeld.at	EXCLUDED				2026-11-25T15:27:47.699137Z	BUYING_SERVICE_NO_SALE_STOCK		https://www.antikesbringtgeld.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikesvomland.at	ADDED	DUDA	ls_01m6ggcgp3etdsbm8aq20xqhxa	pty_01m6ggcgnwegca9rqrzex56ax2	2026-11-03T10:48:25.852465Z			https://www.antikesvomland.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+antiketeppiche-hofer.at	DEFERRED				2026-12-17T07:42:09.702896Z	PRIMARY_DNS_UNAVAILABLE		http://www.antiketeppiche-hofer.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikeum.at	EXCLUDED				2026-11-25T15:31:10.849756Z	BUYING_SERVICE_NO_SALE_STOCK		https://www.antikeum.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikexperte.at	EXCLUDED				2026-11-25T15:27:47.713676Z	BUYING_AND_CLEARANCE_SERVICE_NO_SALE_STOCK		https://antikexperte.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antikfreak.at	DEFERRED				2026-11-25T16:45:25.991945Z	PRIMARY_DNS_UNAVAILABLE		https://antikfreak.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -136,9 +139,11 @@ antiquariat-loewenstein.at	ADDED	HESCOM_SHOP	ls_01m6h0rxz0e3rv06j4taqg5hg8	pty_0
 antiquariat-mayrhofer.at	EXCLUDED				2026-11-25T15:04:16.014937Z	ALREADY_MANAGED_OPERATOR_NATIVE_PRESENTATION		https://www.antiquariat-mayrhofer.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquariat-ms.at	ADDED	IONOS_MYWEBSITE	ls_01m6gqcrz7egfa62cy5g0txyyh	pty_01m6gqcryteg494nmgh62cak1z	2026-11-03T12:50:54.368437Z			https://www.antiquariat-ms.at/katalog/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquariat-weinek.at	ADDED	WIX	ls_01m6ghx8k1e428g0yz65b6w68h	pty_01m6ghx8jfenz86s0m37jqm7m8	2026-11-03T11:15:03.297456Z			https://www.antiquariat-weinek.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+antiquariat-wien.at	DEFERRED				2026-12-17T07:42:09.702896Z	PRIMARY_DNS_UNAVAILABLE		http://www.antiquariat-wien.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquariat.wien	DEFERRED				2026-11-03T14:31:27.932755Z	ANNOUNCED_TEMPORARY_ORDER_PROCESSING_PAUSE		https://www.antiquariat.wien/buecher/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquatis.at	EXCLUDED				2026-11-25T15:11:02.713354Z	NO_INSPECTABLE_ONLINE_STOCK		http://antiquatis.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antique-parquet.com	ADDED		ls_01m9znwhrwe8kvak6krt3evyge	pty_01m9znwhrte9hsrbqtz4nd1a7z	2026-12-16T15:00:15.822088Z			https://www.antique-parquet.com/de/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+antique-silver-cutlery.com	EXCLUDED				2026-12-16T20:38:13.668542Z	ALREADY_MANAGED_OPERATOR_NATIVE_PRESENTATION		https://antique-silver-cutlery.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiques-vienna.at	DEFERRED				2026-11-25T15:50:55.755332Z	CURRENT_OWN_STOCK_UNCONFIRMED		http://www.antiques-vienna.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquhaus.com	DEFERRED				2026-12-15T09:40:23.983873Z	PRIMARY_SITE_UNAVAILABLE		https://www.antiquhaus.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 antiquitaeten-am-dom.at	EXCLUDED				2026-11-25T15:11:02.726856Z	NO_INSPECTABLE_ONLINE_STOCK		http://www.antiquitaeten-am-dom.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -190,7 +195,7 @@ atelier-elisabeth.at	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPO
 ateliervogelfrei.com	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.ateliervogelfrei.com/de/malerei/originale/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 aufderseil.at	EXCLUDED				2026-11-03T17:55:44.919200Z	CURRENT_PREMISES_CLOSED_AND_NO_AVAILABLE_CATALOGUE		https://www.aufderseil.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 auktionen-fruehwald.com	EXCLUDED				2026-11-03T16:57:27.256227Z	AUCTION_BUSINESS		https://www.auktionen-fruehwald.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-auktioneum-shop.com	DEFERRED				2026-11-25T15:11:28.228593Z	CONFLICTING_LEGAL_OPERATOR		https://auktioneum-shop.com/de/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+auktioneum-shop.com	DEFERRED				2026-12-17T07:07:18.428383Z	CONFLICTING_LEGAL_OPERATOR		https://auktioneum-shop.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 auroraarts.at	EXCLUDED				2026-11-25T15:11:02.425883Z	CONTEMPORARY_ART		https://auroraarts.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 austrianvintageposters.com	EXCLUDED				2026-12-15T09:41:20.661610Z	NEW_GOODS_MIX		https://www.austrianvintageposters.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 automobileforst.at	EXCLUDED				2026-11-25T15:11:27.967686Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.automobileforst.at/vintage-retro-and-handmade-shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -207,6 +212,7 @@ baumarkt-antiqua.com	DEFERRED				2026-11-25T15:14:49.353774Z	LEGAL_OPERATOR_NOT_
 baustoffmanufaktur.at	EXCLUDED				2026-11-25T20:10:29.846654Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.baustoffmanufaktur.at/en/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bauwohnwelt.at	EXCLUDED				2026-11-25T15:06:07.257865Z	MULTI_MERCHANT_MARKETPLACE		https://www.bauwohnwelt.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bazar2022.com	DEFERRED				2026-12-15T09:42:16.786582Z	PREDOMINANT_PERIOD_STOCK_UNVERIFIED		https://www.bazar2022.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+beatevonharten.at	EXCLUDED				2026-12-17T07:42:09.702896Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://beatevonharten.at/category/textile-design/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bednarczyk.at	DEFERRED				2026-11-25T15:12:26.145703Z	PRIMARY_SITE_UNAVAILABLE		http://www.bednarczyk.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 beletage.com	ADDED	JOOMLA	ls_01m6gewpywekt85bckch8qpgcz	pty_01m6gewpyhe36882khkgtwg22t	2026-11-03T10:22:19.719563Z			https://www.beletage.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bella-nostalgia.com	EXCLUDED				2026-11-26T20:00:10.797367Z	CLOSED_PERMANENTLY		https://www.bella-nostalgia.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -221,9 +227,11 @@ bilderrahmen-weidner.com	DEFERRED				2026-12-15T09:43:17.832429Z	PRIMARY_DNS_UNA
 bildzeitschrift.com	DEFERRED				2026-11-26T08:43:31.150179Z	CATALOGUE_PRICES_NOT_PUBLISHED		https://www.bildzeitschrift.com/archiv	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bischoff.at	EXCLUDED				2026-11-25T20:10:40.935279Z	NO_QUALIFIED_ART_ANTIQUES_STOCK		https://www.bischoff.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 blacksmithparadise.com	DEFERRED				2026-12-15T09:43:31.364334Z	PREDOMINANT_PRE_1970_STOCK_UNVERIFIED		https://www.blacksmithparadise.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+blechspielzeuge.at	EXCLUDED				2026-12-17T07:42:09.702896Z	NEW_GOODS_MIX		http://www.blechspielzeuge.at/pages/Produkte.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 blechzug.at	DEFERRED				2026-12-15T09:43:31.364334Z	PRIMARY_SITE_UNAVAILABLE		https://www.blechzug.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bluedanubeviolins.com	ADDED	WOOCOMMERCE	ls_01m6h71j73e8xahqgg3xpq1811	pty_01m6h71j6nem9bqhx5zpvhfdpp	2026-11-03T17:24:24.788112Z			https://www.bluedanubeviolins.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 bonbon-interior.at	EXCLUDED	SQUARESPACE			2026-11-26T15:13:01.106829Z	NEW_GOODS_MIX		https://www.bonbon-interior.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+boschi.at	EXCLUDED				2026-12-17T07:07:18.428383Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		http://www.boschi.at/einrahmungen-bilder-boschi.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 breisach.co.at	EXCLUDED				2026-11-25T15:09:51.158234Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.breisach.co.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 briefmarken-handel.at	EXCLUDED				2026-11-25T15:11:27.941704Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://briefmarken-handel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 briefmarken-manfred.at	EXCLUDED				2026-11-25T15:26:15.422256Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.briefmarken-manfred.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -236,8 +244,8 @@ buchinger-austria.com	EXCLUDED				2026-11-25T15:14:49.422922Z	CONTEMPORARY_ART		
 buchkauz.at	EXCLUDED				2026-11-26T09:20:49.201405Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.buchkauz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 buchtip.at	EXCLUDED				2026-11-25T15:13:21.724261Z	NO_QUALIFIED_ART_ANTIQUES_STOCK		https://www.buchtip.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 buchwien.at	EXCLUDED				2026-11-25T15:07:54.940992Z	NOT_A_DEALER		https://www.buchwien.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-buecher-ernst.at	DEFERRED				2026-11-25T15:34:11.652756Z	ANTIQUE_SCOPE_UNCONFIRMED		https://www.buecher-ernst.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-buecher-ernst.com	DEFERRED				2026-11-25T15:13:05.154788Z	ANTIQUE_SCOPE_UNCONFIRMED		https://www.buecher-ernst.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+buecher-ernst.at	EXCLUDED				2026-12-16T20:18:00.610047Z	ALREADY_MANAGED_OPERATOR_NATIVE_PRESENTATION		https://www.buecher-ernst.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+buecher-ernst.com	ADDED	ODOO	ls_01ma07yyfpega8p4djvan6a5kh	pty_01ma07yyfhe2krmaydp842p2q1	2026-12-16T20:16:08.925616Z			https://www.buecher-ernst.com/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 buecher.at	EXCLUDED				2026-11-25T15:04:38.929363Z	NOT_A_DEALER_ASSOCIATION_DIRECTORY		https://buecher.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 buecherbuben.at	EXCLUDED	WOOCOMMERCE			2026-11-26T15:13:00.965775Z	NEW_GOODS_MIX		https://buecherbuben.at/produkt-kategorie/antiquariat/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 buecherstube-weinhaus.at	EXCLUDED				2026-11-26T20:04:55.453117Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://buecherstube-weinhaus.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -250,6 +258,7 @@ c-art.at	EXCLUDED	SQUARESPACE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		ht
 cacontemporary.com	EXCLUDED				2026-11-25T15:11:02.446130Z	CONTEMPORARY_ART		https://cacontemporary.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 cafe-fuerstlich.at	DEFERRED				2026-12-15T09:43:31.364334Z	PRIMARY_SITE_UNAVAILABLE		https://www.cafe-fuerstlich.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 camera31.com	EXCLUDED				2026-11-25T15:11:27.954791Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.camera31.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+camo.co.at	EXCLUDED				2026-12-17T07:42:09.702896Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://camo.co.at/de/abvekauflsite/karte-detail	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 catrinette.at	EXCLUDED				2026-11-25T19:51:00.815379Z	NO_INSPECTABLE_ONLINE_STOCK		https://catrinette.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 cavinnash.at	EXCLUDED				2026-11-26T15:42:18.543182Z	AUCTION_BUSINESS		https://www.cavinnash.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 cb-gallery.com	ADDED	WOOCOMMERCE	ls_01m6gfpe0fea2v3mcetq7he9n5	pty_01m6gfpe01e7fv385frk7pr6gk	2026-11-03T10:36:23.190946Z			https://www.cb-gallery.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -262,7 +271,7 @@ christinekoeniggalerie.com	EXCLUDED	ARTBUTLER			2026-11-24T21:24:48.756032Z	CONT
 christophwalterpirker.com	DEFERRED				2026-11-25T15:01:06.418311Z	PRIMARY_DNS_UNAVAILABLE		https://christophwalterpirker.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 chronothek.at	EXCLUDED				2026-11-26T09:40:12.445204Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.chronothek.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 chybulski.wordpress.com	DEFERRED				2026-12-15T09:43:17.832429Z	NO_INSPECTABLE_ONLINE_STOCK		https://chybulski.wordpress.com/about/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-cichinidesign.at	DEFERRED				2026-11-25T15:11:28.254682Z	LEGAL_OPERATOR_PLACEHOLDER		https://www.cichinidesign.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+cichinidesign.at	EXCLUDED				2026-12-17T07:07:18.428383Z	NEW_GOODS_MIX		https://www.cichinidesign.at/webshop.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 cinoa.org	EXCLUDED				2026-11-25T15:04:38.978879Z	NOT_A_DEALER_ASSOCIATION_DIRECTORY		https://www.cinoa.org/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 city-antik.at	EXCLUDED				2026-11-26T15:42:18.590262Z	MARKETPLACE_ONLY_STOCK		https://city-antik.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 city-galerie-wien.com	EXCLUDED				2026-11-25T15:11:02.475650Z	CONTEMPORARY_ART		https://city-galerie-wien.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -270,7 +279,9 @@ citymusic19.com	ADDED	SHOPIFY	ls_01m6h7ck7ne9d8vfngy9s1cthn	pty_01m6h7ck76e2ftxn
 clockwise.at	EXCLUDED				2026-11-25T15:05:42.848028Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://clockwise.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 coiny-joe.at	ADDED		ls_01m6h50w0reaxbs5b4mzv4enbz	pty_01m6h50w0fefzr8yx193ssbejx	2026-11-03T16:49:04.908402Z			https://www.coiny-joe.at/frontend/scripts/index.php?groupId=70040&setMainAreaTemplatePath=mainarea_productlist.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 coloursofthoughts.at	EXCLUDED	WIX			2026-11-25T07:50:42.065248Z	CONTEMPORARY_ART		https://www.coloursofthoughts.at/available-works	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+comics-matula.at	EXCLUDED				2026-12-17T07:19:23.252106Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.comics-matula.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 commune-gallery.com	EXCLUDED	ARTLOGIC			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.commune-gallery.com/artists/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+converticwatchaustria.at	EXCLUDED				2026-12-17T07:19:23.252106Z	NEW_GOODS_MIX		https://www.converticwatchaustria.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 croneedition.com	EXCLUDED	SHOPIFY			2026-11-25T07:50:42.065248Z	CONTEMPORARY_ART		https://croneedition.com/collections/unique-items	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 croynielsen.com	EXCLUDED				2026-11-25T15:11:02.487825Z	CONTEMPORARY_ART		https://croynielsen.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 danesh.at	EXCLUDED				2026-12-15T17:33:31.953952Z	NEW_GOODS_MIX		https://danesh.at/antik/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -281,15 +292,18 @@ deco-art.at	EXCLUDED				2026-11-26T09:40:12.462457Z	NO_INSPECTABLE_ONLINE_STOCK	
 deco50.at	EXCLUDED	WOOCOMMERCE			2026-11-26T15:13:00.788620Z	NEW_GOODS_MIX		https://www.deco50.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 dekorative.at	ADDED		ls_01m6jt04zaehsbsgwn4tah6s9j	pty_01m6jt04z3ez7twp325pd760jk	2026-11-04T08:14:55.736729Z			https://dekorative.at/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 derive-vienna.com	DEFERRED				2026-12-16T14:46:52.318117Z	ANTIQUE_SCOPE_UNCONFIRMED		https://derive-vienna.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-dermauritz.at	DEFERRED				2026-11-26T09:20:49.153151Z	PRIMARY_SITE_UNAVAILABLE		https://www.dermauritz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+dermauritz.at	EXCLUDED				2026-12-17T07:07:18.428383Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.dermauritz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 derrestaurator.at	EXCLUDED				2026-11-25T15:50:55.793831Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.derrestaurator.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 dersammer.at	EXCLUDED				2026-11-25T15:11:02.682184Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.dersammer.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 derteppich.com	EXCLUDED				2026-11-26T15:13:01.624903Z	NEW_GOODS_MIX		https://www.derteppich.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+design-store-vienna.com	ADDED	WORDPRESS	ls_01ma1d02e9ejss9mvhx29r2mh3	pty_01ma1d02dse8gs44fm4v5cc2pd	2026-12-17T07:04:27.798820Z			https://www.design-store-vienna.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+design1900-2000.at	DEFERRED				2026-12-16T20:38:13.668542Z	CURRENT_ACTIVITY_UNVERIFIED_AFTER_LIQUIDATION_NOTICE		https://www.design1900-2000.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 designovist.at	DEFERRED				2026-11-25T15:01:06.442902Z	PRIMARY_DNS_UNAVAILABLE		https://designovist.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 designqvist.at	DEFERRED				2026-12-15T17:35:52.819963Z	PREDOMINANT_PERIOD_STOCK_UNVERIFIED		https://designqvist.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 deutart.at	DEFERRED				2026-11-25T15:09:51.204148Z	PRIMARY_DNS_UNAVAILABLE		https://www.deutart.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 die-gute-alte-zeit.at	ADDED	WOOCOMMERCE	ls_01m8a5bjdveyqt7ax97nqqt2cf	pty_01m8a5bjdqectadfhbt9wx17vj	2026-11-25T20:11:37.510760Z			https://www.die-gute-alte-zeit.at/shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 diediele.at	EXCLUDED				2026-12-16T14:38:43.654266Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.diediele.at/vintage-1	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+dieklaviermachermeister.at	EXCLUDED				2026-12-16T20:27:30.097407Z	NEW_GOODS_MIX		https://www.dieklaviermachermeister.at/verkauf/historische-tasteninstrumente/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 diemoebelei.at	EXCLUDED				2026-12-15T17:35:26.652675Z	NEW_GOODS_MIX		https://diemoebelei.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 dieschrottmeyer.at	DEFERRED				2026-11-25T15:24:40.234723Z	NO_ONLINE_CATALOGUE_BROCHURE_SITE_ONLY		https://dieschrottmeyer.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 dieter-halama.at	EXCLUDED				2026-11-25T15:05:40.375478Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.dieter-halama.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -298,6 +312,7 @@ diogenes.at	EXCLUDED				2026-12-15T09:43:17.832429Z	OUTSIDE_SPECIALIST_ANTIQUES_
 divusnumismatik.com	EXCLUDED				2026-11-26T13:19:12.412787Z	MARKETPLACE_ONLY_STOCK		https://www.divusnumismatik.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 domenigartdesign.at	EXCLUDED	JIMDO			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.domenigartdesign.at/verf%C3%BCgbare-bilder-und-veredelte-drucke-1/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 donum-antik.at	EXCLUDED				2026-11-25T19:51:00.992802Z	BUSINESS_CARD_NO_INSPECTABLE_STOCK		http://donum-antik.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+drab.at	EXCLUDED				2026-12-17T07:42:09.702896Z	NEW_GOODS_RETAIL		https://drab.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 eberhardjordan.com	EXCLUDED				2026-11-25T15:11:02.508681Z	CONTEMPORARY_ART		https://www.eberhardjordan.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 ecco-arte.at	DEFERRED				2026-12-15T09:40:23.983873Z	CURRENT_ITEMISED_STOCK_AND_OPERATOR_UNVERIFIED		https://www.ecco-arte.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 edelstoffe.art	EXCLUDED				2026-11-25T15:11:02.522109Z	CONTEMPORARY_ART		https://www.edelstoffe.art/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -340,7 +355,7 @@ floriannoerl.art	EXCLUDED				2026-11-25T15:11:02.599705Z	CONTEMPORARY_ART		https
 fosshop.at	EXCLUDED				2026-11-26T19:21:36.946728Z	NEW_GOODS_RETAIL		https://www.fosshop.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 fotoblick.at	DEFERRED				2026-11-25T15:01:06.499239Z	PRIMARY_DNS_UNAVAILABLE		https://fotoblick.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 friedrich-wurm.at	EXCLUDED				2026-11-25T15:11:02.613283Z	CONTEMPORARY_ART		https://www.friedrich-wurm.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-fuhs.cc	DEFERRED				2026-11-26T09:20:49.162406Z	PRIMARY_SITE_UNAVAILABLE		http://www.fuhs.cc/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+fuhs.cc	DEFERRED				2026-12-17T07:07:18.428383Z	CURRENT_STOCK_NOT_INSPECTABLE		http://www.fuhs.cc/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 g-riedmann.at	ADDED	PRESTASHOP	ls_01m89p87xzetar51zf9szbze3m	pty_01m89p87xweb8t44aygm7gapyy	2026-11-25T15:47:39.592699Z			https://www.g-riedmann.at/de/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 gablitzer-antiquariat.at	ADDED		ls_01m8cmxgdnedttweq5m1n8c45h	pty_01m8cmxgd8e4ws81b8azqsk6zv	2026-11-26T19:22:02.761646Z			https://www.gablitzer-antiquariat.at/index.php?ID=3&ID_vm=68&vm_mod=10	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 gahr.art	EXCLUDED				2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.gahr.art/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -396,6 +411,7 @@ galeriekrobath.at	EXCLUDED				2026-11-25T15:17:33.731987Z	CONTEMPORARY_ART		http
 galeriekuenstlich.at	DEFERRED				2026-11-25T15:17:34.147821Z	FIRST_PARTY_FETCH_BLOCKED		https://galeriekuenstlich.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 galerielehner.at	DEFERRED				2026-11-26T15:52:36.653812Z	PRIMARY_SITE_UNAVAILABLE		https://www.galerielehner.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 galeriemaximilianhutz.at	EXCLUDED				2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.galeriemaximilianhutz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+galerieotto.at	EXCLUDED				2026-12-17T07:19:23.252106Z	CONTEMPORARY_ART		https://www.galerieotto.at/werke/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 galeriepetraseiser.at	EXCLUDED				2026-11-25T15:17:33.749696Z	CONTEMPORARY_ART		https://galeriepetraseiser.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 galerierudolfleeb.at	EXCLUDED	SHOPIFY			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.galerierudolfleeb.at/collections/all	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 galerieschlossparz.at	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.galerieschlossparz.at/unter-1000/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -422,9 +438,10 @@ goldankauf-antiquitaeten-kunst.at	EXCLUDED				2026-11-25T15:24:00.186031Z	OUTSID
 goldankauf-regional.at	EXCLUDED				2026-11-04T08:34:04.039273Z			https://www.goldankauf-regional.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 goldgasse.com	EXCLUDED				2026-11-26T09:20:49.182642Z	MULTI_MERCHANT_MARKETPLACE		http://www.goldgasse.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 goldinvest.at	ADDED		ls_01m6h46c6ye51s7xdteqnp0v9v	pty_01m6h46c6je8ds6tkqyxpfs57r	2026-11-03T16:34:36.633763Z			https://www.goldinvest.at/de/shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-goldzander.at	DEFERRED				2026-12-15T09:40:23.983873Z	PRIMARY_SITE_UNAVAILABLE		https://www.goldzander.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+goldzander.at	EXCLUDED				2026-12-16T20:27:30.097407Z	NEW_GOODS_MIX		https://www.goldzander.at/shop/shop/antik/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 graessle.art	EXCLUDED	WIX			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.graessle.art/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 graetzl-mobler.at	ADDED	SQUARESPACE	ls_01m9yt397keta9am0q7hqfs5b6	pty_01m9yt397bevvtdvygvf8gv0y0	2026-12-16T07:00:42.084051Z			https://www.graetzl-mobler.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+grasshopper.at	DEFERRED				2026-12-16T20:27:30.097407Z	QUALIFYING_CURRENT_STOCK_NOT_INSPECTABLE		https://www.grasshopper.at/new2/menue/01_pens.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 graveuratelier-lubach.com	EXCLUDED				2026-11-25T19:51:00.982440Z	CONTEMPORARY_ART		https://www.graveuratelier-lubach.com/wien-edition/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 gregorpodnar.com	EXCLUDED				2026-11-25T15:17:33.854636Z	CONTEMPORARY_ART		https://gregorpodnar.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 grosslicht.at	EXCLUDED				2026-11-25T15:09:58.824153Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.grosslicht.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -471,6 +488,7 @@ ikonen-mautner.com	ADDED	BASE44	ls_01m6k9h5rge40rjbd3kfkyeqcc	pty_01m6k9h5r2eeeb
 ikonenkunst.at	EXCLUDED				2026-11-25T15:17:33.907189Z	CONTEMPORARY_ART		https://ikonenkunst.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 imm-muenze.at	EXCLUDED				2026-11-26T08:43:55.537180Z	NEW_GOODS_MIX		https://www.imm-muenze.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 indigoexpress.at	ADDED	WOOCOMMERCE	ls_01m6h9hgm5enyr8xa0wnfzx25c	pty_01m6h9hgkhe3g8bwb5der40fmf	2026-11-03T18:08:04.758620Z			https://www.indigoexpress.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+ingrids-second-hand.com	DEFERRED				2026-12-16T20:27:30.097407Z	QUALIFYING_CURRENT_STOCK_NOT_INSPECTABLE		https://www.ingrids-second-hand.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 internumis.at	ADDED	WOOCOMMERCE	ls_01m8a47abfebk8xx2am42yp3e6	pty_01m8a47abee9k8qp0mky5fb99z	2026-11-25T19:51:49.160229Z			https://www.internumis.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 irenaeuskraus.com	ADDED	SHOPIFY	ls_01m9wh8he3e72ajek3rmk22a4j	pty_01m9wh8he2ecevpcqpb1740dc5	2026-12-15T09:41:42.135792Z			https://irenaeuskraus.com/collections/verfuugbar	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 irisfocus.jimdosite.com	EXCLUDED				2026-11-25T15:17:33.926478Z	CONTEMPORARY_ART		https://irisfocus.jimdosite.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -486,11 +504,12 @@ johannesfessl.at	DEFERRED				2026-11-25T15:17:34.158394Z	FIRST_PARTY_FETCH_BLOCK
 judith-artdesign.com	EXCLUDED	JIMDO			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.judith-artdesign.com/galerie/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kah-online.com	EXCLUDED	SHOPIFY			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.kah-online.com/collections/alle-werke	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kandlhofer.com	EXCLUDED	ARTLOGIC			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.kandlhofer.com/artists/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+kanzlertoys.com	ADDED	JIMDO	ls_01ma08gwxaeamt70e70w7wbakj	pty_01ma08gwx9e1qv28k68kk9yw6p	2026-12-16T20:28:09.247147Z			https://www.kanzlertoys.com/shop-gesamt/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 karikaturen.guru	EXCLUDED	WORDPRESS			2026-11-25T07:50:42.065248Z	CONTEMPORARY_ART		https://www.karikaturen.guru/wp/de/bilder/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kartenland.at	ADDED		ls_01m9zn0pdee7ca0f9s5zbmx1d2	pty_01m9zn0pd5ez8b06kqptbnr4zb	2026-12-16T14:45:03.301318Z			https://kartenland.at/shop/shop.php	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kassecker.at	EXCLUDED				2026-11-25T15:17:33.938233Z	CONTEMPORARY_ART		https://kassecker.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 katharina-vintage.com	EXCLUDED	SQUARESPACE			2026-11-26T15:13:01.084792Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.katharina-vintage.com/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-kaufhaus-ackerl.at	DEFERRED				2026-11-25T15:34:11.678942Z	ANTIQUE_SCOPE_UNCONFIRMED		https://kaufhaus-ackerl.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+kaufhaus-ackerl.at	DEFERRED				2026-12-16T20:18:00.610047Z	PREDOMINANT_PERIOD_STOCK_UNVERIFIED		https://www.kaufhaus-ackerl.at/collections/all	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kaukas.at	EXCLUDED				2026-11-25T15:24:00.162163Z	NO_QUALIFIED_ART_ANTIQUES_STOCK		https://kaukas.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kehuna.at	EXCLUDED				2026-11-26T19:21:36.964012Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.kehuna.at	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 keil-kunsthandel.at	ADDED	WORDPRESS	ls_01m6gfv3t6e7abqhkzejbcamev	pty_01m6gfv3ssej6tcyy2s801cr7v	2026-11-03T10:38:55.677437Z			http://keil-kunsthandel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -553,6 +572,7 @@ kunsthandelproarte.at	DEFERRED				2026-11-25T15:17:34.207788Z	PRIMARY_SITE_UNAVA
 kunsthandelwidder.com	DEFERRED				2026-11-26T15:52:36.682063Z	PRIMARY_SITE_UNAVAILABLE		https://www.kunsthandelwidder.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kunsthandlung-mueller.at	EXCLUDED				2026-11-25T15:49:08.813560Z	ALIAS_OF_EXISTING_SOURCE		https://www.kunsthandlung-mueller.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kunsthaus-wiesinger.at	EXCLUDED				2026-11-26T15:00:11.516224Z	NEW_GOODS_MIX		https://kunsthaus-wiesinger.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+kunsthaus.co.at	DEFERRED				2026-12-17T07:42:09.702896Z	CURRENT_STOCK_AND_OPERATOR_UNVERIFIED		http://www.kunsthaus.co.at/baueraktuelles.htm	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kunstkauf-online.at	ADDED	SHOPIFY	ls_01m6kbnaa4eccbnejz7s05q0sj	pty_01m6kbna9kej3a8tzhvk9s809r	2026-11-04T13:23:35.957620Z			https://kunstkauf-online.at/collections/marc-chagall	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kunstmeilegraz.at	EXCLUDED				2026-11-25T19:51:00.919766Z	NOT_A_DEALER_ASSOCIATION_DIRECTORY		http://www.kunstmeilegraz.at/antiquitaeten-steiner/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 kunstsammler.at	EXCLUDED				2026-11-26T19:21:36.718574Z	CONTEMPORARY_ART		https://www.kunstsammler.at	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -564,6 +584,7 @@ kupferdruck.at	DEFERRED				2026-11-25T19:51:00.972167Z	PRIMARY_DNS_UNAVAILABLE		
 kupferreliefkuenstler.com	EXCLUDED				2026-11-25T15:17:34.012397Z	CONTEMPORARY_ART		https://www.kupferreliefkuenstler.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 l-art.at	EXCLUDED				2026-11-25T15:17:34.029931Z	CONTEMPORARY_ART		https://www.l-art.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 lagermarkt.online	EXCLUDED				2026-12-16T06:59:25.571255Z	MARKETPLACE_HOSTED		https://www.lagermarkt.online/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+lampen-reinberger.at	DEFERRED				2026-12-17T07:42:09.702896Z	CURRENT_STOCK_NOT_INSPECTABLE		https://lampen-reinberger.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 landhaus-bauernmoebel.at	EXCLUDED				2026-11-25T15:49:08.781937Z	ALIAS_OF_EXISTING_SOURCE		https://landhaus-bauernmoebel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 lehrtafeln-wallcharts.at	ADDED		ls_01m9zn1419ebmt3a5zb30wye67	pty_01m9zn0pd5ez8b06kqptbnr4zb	2026-12-16T14:45:17.257920Z			https://www.lehrtafeln-wallcharts.at/shop/shop.php	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 leonardo-antiquitaeten.at	EXCLUDED				2026-11-25T15:11:24.072314Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.leonardo-antiquitaeten.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -579,6 +600,7 @@ lotosmoebel.at	DEFERRED				2026-11-25T20:32:54.809808Z	CURRENT_OWN_STOCK_UNCONFI
 luis-scheicher.at	EXCLUDED				2026-11-25T15:10:32.892906Z	BUSINESS_CARD_NO_INSPECTABLE_STOCK		https://www.luis-scheicher.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 luminated.at	DEFERRED				2026-11-25T15:17:34.230894Z	PRIMARY_SITE_UNAVAILABLE		https://luminated.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 madero-collectorsroom.com	ADDED	WOOCOMMERCE	ls_01m6h615fdeerbpj7h63jtybaa	pty_01m6h615f0efgvzve4e8gjszrw	2026-11-03T17:06:42.774623Z			https://madero-collectorsroom.com/?lang=de	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+maison-elisa.at	EXCLUDED				2026-12-17T07:07:18.428383Z	NEW_GOODS_MIX		https://www.maison-elisa.at/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 manuelskirl.com	EXCLUDED				2026-11-25T15:17:34.040403Z	CONTEMPORARY_ART		https://manuelskirl.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 marchgraber.at	DEFERRED				2026-11-25T15:17:34.244707Z	PRIMARY_TLS_VALIDATION_FAILED		https://marchgraber.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 marcwalter-numismatik.com	ADDED	JIMDO	ls_01m6h46gh7e1ksmgy1f7qt3s3d	pty_01m6h46ggve6jvrzmen6n6ajr9	2026-11-03T16:34:41.184421Z			https://www.marcwalter-numismatik.com/webshop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -595,7 +617,7 @@ metallstein.at	EXCLUDED	ZETA_PRODUCER			2026-11-25T07:50:42.065248Z	CONTEMPORARY
 meyerkainer.com	EXCLUDED				2026-11-25T15:24:10.026861Z	CONTEMPORARY_ART		https://meyerkainer.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 michael-ferner.at	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://michael-ferner.at/originale/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 michaelabauer.com	ADDED	WORDPRESS	ls_01m89pdabbe298ngdrjjrttdb0	pty_01m89pdab6evg8xrt6b5svq7c4	2026-11-25T15:50:25.931435Z			https://www.michaelabauer.com/objects/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-miklautz.at	DEFERRED				2026-11-25T15:24:10.040837Z	PRIMARY_SITE_UNAVAILABLE		https://miklautz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+miklautz.at	DEFERRED				2026-12-16T20:38:13.668542Z	OPERATOR_AND_PREDOMINANT_PERIOD_STOCK_UNVERIFIED		https://miklautz.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 milaneum.com	EXCLUDED				2026-11-25T15:24:10.049965Z	NO_INSPECTABLE_ONLINE_STOCK		https://milaneum.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 militaria-antik.at	ADDED	WOOCOMMERCE	ls_01m89m4th1ea0bb53vmq1j3v25	pty_01m89m4tgwev6thtvzb0fmww3s	2026-11-25T15:10:50.461836Z		militariaantik.at	https://www.militaria-antik.at/shop-2/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 millich-art.com	EXCLUDED				2026-11-25T15:31:10.757150Z	DOMAIN_PARKING_PAGE		https://www.millich-art.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -650,6 +672,7 @@ ohne-butter.com	DEFERRED				2026-12-16T14:38:43.654266Z	PREDOMINANT_PERIOD_STOCK
 olesstore.com	EXCLUDED				2026-12-16T15:02:51.216684Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.olesstore.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 omoroi-ya.com	EXCLUDED				2026-11-25T15:46:56.583448Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.omoroi-ya.com/wp/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 orientteppich-koppensteiner.com	EXCLUDED				2026-11-26T13:25:34.721852Z	NEW_GOODS_MIX		https://www.orientteppich-koppensteiner.com/antik.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+ottofeiler.com	EXCLUDED				2026-12-16T20:38:13.668542Z	NEW_GOODS_MIX		https://www.ottofeiler.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 oxandbear.com	ADDED	SHOPIFY	ls_01m6gf2h1met0tq1rgy093r29p	pty_01m6gf2h1aegvbkg56f71t95sr	2026-11-03T10:25:30.466060Z			https://oxandbear.com/collections/vintage-originals	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 oxymoron-galerie.at	EXCLUDED	SQUARESPACE_COMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.oxymoron-galerie.at/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 pahor.at	ADDED	WOOCOMMERCE	ls_01m6grw2eyeq5axf9a103p4cd1	pty_01m6grw2eeeyjs6emassrykxvn	2026-11-03T13:16:44.805044Z		pahor.de	https://pahor.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -684,10 +707,12 @@ reginaanzenberger.com	EXCLUDED				2026-11-25T07:50:42.065248Z	CONTEMPORARY_ART		
 reinhard-jordan.at	EXCLUDED				2026-11-25T15:24:10.209385Z	CONTEMPORARY_ART		https://www.reinhard-jordan.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 renatepraschberger.com	EXCLUDED				2026-11-25T15:24:10.222693Z	CONTEMPORARY_ART		https://www.renatepraschberger.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 restaurator-hofer.at	ADDED		ls_01m89nameseb09pn2syzs0n1tx	pty_01m89nameqeqwaqk1462kjsg6y	2026-11-25T15:31:29.224275Z			https://www.restaurator-hofer.at/de/galerie/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+restaurator-kellner.at	DEFERRED				2026-12-17T07:19:23.252106Z	OLD_STOCK_MAJORITY_UNVERIFIED		http://www.restaurator-kellner.at/Shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 restaurator-paul.at	DEFERRED				2026-11-25T15:25:30.745550Z	NO_INSPECTABLE_OWN_CATALOGUE		https://restaurator-paul.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 restaurator.cc	DEFERRED				2026-11-25T15:24:10.234636Z	LEGAL_OPERATOR_CONFLICT		https://www.restaurator.cc/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 restauratorfeuerstein.at	DEFERRED				2026-11-25T15:25:05.448616Z	QUALIFYING_STOCK_DESCRIPTION_UNVERIFIED		https://www.restauratorfeuerstein.at/moebel-zu-verkaufen	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 retro-moebel.at	EXCLUDED	WOOCOMMERCE			2026-11-26T15:13:00.777921Z	NEW_GOODS_MIX		https://retro-moebel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+reutterer.at	DEFERRED				2026-12-16T20:38:13.668542Z	QUALIFYING_CURRENT_STOCK_NOT_INSPECTABLE		https://www.reutterer.at/handel.html	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 revenda.at	ADDED	SHOPIFY	ls_01m89pdbj8ex6r0m7e1qe9w3tw	pty_01m89pdbj4egc8yw57k5ss77xq	2026-11-25T15:50:27.096491Z			https://www.revenda.at/collections/all	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 robertakeil.com	EXCLUDED	SQUARESPACE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://www.robertakeil.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 rodler-gschwenter.com	EXCLUDED				2026-11-25T15:24:10.243839Z	CONTEMPORARY_ART		https://www.rodler-gschwenter.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -704,6 +729,7 @@ samsmovement.com	EXCLUDED				2026-11-25T15:24:10.269669Z	CONTEMPORARY_ART		https
 sanctlucas.com	ADDED	SQUARESPACE	ls_01m6gg0bhaewmb7cav9jh2gp9n	pty_01m6gg0bgeedqbzgy2302xw999	2026-11-03T10:41:47.442951Z			https://sanctlucas.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 sark.at	DEFERRED				2026-12-15T09:43:31.364334Z	SPECIFIC_ANTIQUE_STOCK_UNVERIFIED		https://www.sark.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 schatzkammer-waidhofen.at	EXCLUDED				2026-12-15T09:43:31.364334Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.schatzkammer-waidhofen.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+scheinast.at	DEFERRED				2026-12-17T07:07:18.428383Z	CURRENT_STOCK_AND_LOCATION_UNVERIFIED		https://www.scheinast.at/antiquitaeten/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 schloss-wiespach.at	EXCLUDED				2026-11-25T15:06:34.134811Z	CONTEMPORARY_ART		https://www.schloss-wiespach.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 schmuck-kat.com	EXCLUDED				2026-11-25T15:24:10.280558Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.schmuck-kat.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 schmuck-pintar.at	ADDED	JOOMLA	ls_01m6gghcpyet4synjceaag578c	pty_01m6gghcphe4ftekca1mr4m75k	2026-11-03T10:51:06.265474Z			https://schmuck-pintar.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -755,7 +781,7 @@ steineundfliesen.at	EXCLUDED				2026-11-25T20:10:29.836395Z	OUTSIDE_SPECIALIST_A
 steinwelten.at	EXCLUDED				2026-11-26T19:21:37.087340Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.steinwelten.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 stephanieleitner.com	EXCLUDED	WOOCOMMERCE			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://stephanieleitner.com/shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 stereogram.at	EXCLUDED				2026-11-26T13:19:12.412787Z	MARKETPLACE_ONLY_STOCK		https://www.stereogram.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
-sternat.com	DEFERRED				2026-11-25T15:05:42.983826Z	FULL_LEGAL_OPERATOR_NOT_VERIFIED		https://www.sternat.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+sternat.com	DEFERRED				2026-12-16T20:38:13.668542Z	CURRENT_STOCK_AVAILABILITY_UNVERIFIED		https://www.sternat.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 steyrantik.at	EXCLUDED				2026-11-25T15:24:10.400885Z	NO_INSPECTABLE_ONLINE_STOCK		https://steyrantik.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 stilundantikmoebel.at	EXCLUDED				2026-11-25T15:08:53.543556Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.stilundantikmoebel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 studio5-salzburg.com	EXCLUDED	WOOCOMMERCE			2026-11-26T15:13:01.583204Z	NEW_GOODS_MIX		https://studio5-salzburg.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -764,6 +790,7 @@ sturm-drang.at	EXCLUDED				2026-11-25T15:24:10.414177Z	CONTEMPORARY_ART		https:/
 sturmschober.com	EXCLUDED				2026-11-25T15:24:10.427524Z	CONTEMPORARY_ART		https://www.sturmschober.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 suedsteiermarkversand.at	ADDED	OPENCART	ls_01m89skrkje6v9c6cbshv2kq7k	pty_01m89skrkee9za9hm1x6vvb2zg	2026-11-25T16:46:22.830521Z			https://www.suedsteiermarkversand.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 sug-flohmarkt.at	DEFERRED				2026-11-25T15:01:06.894930Z	PRIMARY_DNS_UNAVAILABLE		https://sug-flohmarkt.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+supersonic.at	DEFERRED				2026-12-17T07:42:09.702896Z	CURRENT_ORIGINAL_STOCK_UNVERIFIED		https://www.supersonic.at/shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 supersuite.plus	ADDED	SHOPIFY	ls_01m9zm7twme528q1118ecnm56h	pty_01m9zm7twce5atfsysz2gwepcx	2026-12-16T14:31:28.352935Z			https://supersuite.plus/collections/shop-all	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 susannebauer.com	ADDED	JOOMLA	ls_01m89peqebeyq9acn72qy3esya	pty_01m89peqe4engsf5hxgnewfge7	2026-11-25T15:51:12.046620Z			https://www.susannebauer.com/jugendstil/index.php/en/products	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 szaal.at	EXCLUDED	WORDPRESS			2026-11-26T08:15:27.328196Z	CONTEMPORARY_ART		https://www.szaal.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -799,11 +826,13 @@ uhren-neidhart.at	EXCLUDED				2026-11-26T09:40:12.435984Z	NO_INSPECTABLE_ONLINE_
 uhrenschmollgruber.at	EXCLUDED				2026-12-15T09:42:16.786582Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.uhrenschmollgruber.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 uhrmacher-vintage.com	DEFERRED				2026-12-15T09:43:31.364334Z	PRIMARY_SITE_UNAVAILABLE		https://www.uhrmacher-vintage.com/offline/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 uhrmacherei.at	EXCLUDED				2026-11-26T20:04:55.490069Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://uhrmacherei.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+uhrmacherhaas.at	DEFERRED				2026-12-17T07:19:23.252106Z	CURRENT_STOCK_NOT_INSPECTABLE		https://www.uhrmacherhaas.at/an--und-verkauf	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 ulrichhofstaetter.com	ADDED		ls_01m89mfg0eedd94zf40r02aye1	pty_01m89mfg0ce75thsyjyxrxzn90	2026-11-25T15:16:39.765793Z			https://www.ulrichhofstaetter.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 uniantiquariat.com	ADDED		ls_01m6gmq00ve9wv8mq9h5qr2rtf	pty_01m6gmq00defnsvv6h5608pewh	2026-11-03T12:04:04.328737Z		uniantiquariat.at	https://www.uniantiquariat.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 value88.eu	DEFERRED				2026-11-25T15:01:06.935053Z	PRIMARY_DNS_UNAVAILABLE		https://value88.eu/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vampirndl.com	EXCLUDED				2026-11-25T15:24:10.473242Z	CONTEMPORARY_ART		https://www.vampirndl.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vangold.at	EXCLUDED				2026-11-26T19:21:37.111974Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vangold.at/de	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+verlagheyn.at	EXCLUDED				2026-12-16T20:18:00.610047Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.verlagheyn.at/collections/antiquariat	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 verlassenschaften-wien.at	EXCLUDED				2026-11-26T20:04:55.499514Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.verlassenschaften-wien.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vertiko.at	EXCLUDED				2026-12-15T09:41:20.661610Z	DOMAIN_REPURPOSED		https://www.vertiko.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 verve-shop.at	EXCLUDED	SHOPIFY			2026-11-24T21:24:48.756032Z	CONTEMPORARY_ART		https://verve-shop.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -814,7 +843,9 @@ vienna-regulators.com	EXCLUDED				2026-11-26T20:04:55.509328Z	PRIVATE_COLLECTOR_
 viennacrystal.com	EXCLUDED				2026-11-26T20:04:55.519051Z	NEW_GOODS_MIX		http://viennacrystal.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 viennafil.com	EXCLUDED				2026-12-16T14:38:43.654266Z	AUCTION_BUSINESS		https://www.viennafil.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vintage-chic-antik.jimdosite.com	DEFERRED				2026-11-25T15:24:10.487963Z	PRIMARY_SITE_UNAVAILABLE		https://vintage-chic-antik.jimdosite.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+vintage-laden.at	DEFERRED				2026-12-16T20:38:13.668542Z	PREDOMINANT_PERIOD_STOCK_UNVERIFIED		https://www.vintage-laden.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vintage-m7.com	DEFERRED				2026-11-25T15:25:30.763870Z	NO_INSPECTABLE_OWN_CATALOGUE		https://www.vintage-m7.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+vintage-portfolio.com	ADDED	WOOCOMMERCE	ls_01ma1dvabzejytmvmweahdfgft	pty_01ma1dvabme95s13vgmksg123a	2026-12-17T07:18:16.001974Z			https://vintage-portfolio.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vintage-shop.kabeline.at	DEFERRED				2026-11-25T15:25:05.510107Z	CURRENT_INDIVIDUAL_RETAIL_STOCK_UNVERIFIED		https://vintage-shop.kabeline.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vintage-uhrencenter.com	EXCLUDED				2026-11-26T13:19:12.412787Z	MARKETPLACE_ONLY_STOCK		https://www.vintage-uhrencenter.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vintage-wonderland.at	EXCLUDED				2026-11-26T20:04:55.529290Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://vintage-wonderland.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -828,6 +859,7 @@ voem.org	EXCLUDED				2026-11-25T15:07:37.812696Z	NOT_A_DEALER_ASSOCIATION_DIRECT
 voglhofer.at	DEFERRED				2026-12-16T06:59:25.571255Z	PRIMARY_SITE_UNAVAILABLE		https://www.voglhofer.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 volkshilfe-wien.at	EXCLUDED				2026-11-26T19:21:36.824182Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.volkshilfe-wien.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 vozab.net	EXCLUDED				2026-11-26T20:04:55.539501Z	ALIAS_OF_EXISTING_SOURCE		https://vozab.net/de/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+vp-treasury.com	DEFERRED				2026-12-17T07:19:23.252106Z	OLD_STOCK_MAJORITY_UNVERIFIED		https://vp-treasury.com/en/collections/all	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 w-k.art	EXCLUDED				2026-11-26T15:00:11.534242Z	CONTEMPORARY_ART		https://www.w-k.art/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wachauer-kunsthandel.at	EXCLUDED				2026-11-25T15:34:11.615147Z	NEW_GOODS_RETAIL		https://wachauer-kunsthandel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wasisteswert.at	EXCLUDED				2026-11-25T15:34:11.565193Z	NOT_A_DEALER		https://wasisteswert.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -837,6 +869,7 @@ weiliwohn.com	EXCLUDED				2026-12-16T06:59:25.571255Z	OUTSIDE_SPECIALIST_ANTIQUE
 wernerhoertnagl.at	ADDED	JIMDO	ls_01m89pdcpdem7bdnesz2dmtqck	pty_01m89pdcpcev78nng99fjeptah	2026-11-25T15:50:28.064077Z			https://www.wernerhoertnagl.at/galerie/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wernermuehlburger.at	EXCLUDED				2026-11-25T15:24:00.226913Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://wernermuehlburger.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wiebkenicklisch.com	EXCLUDED	WIX			2026-11-25T07:50:42.065248Z	CONTEMPORARY_ART		https://www.wiebkenicklisch.com/shop	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+wiener-bronzen.at	DEFERRED				2026-12-17T07:07:18.428383Z	CURRENT_STOCK_AVAILABILITY_UNVERIFIED		https://www.wiener-bronzen.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wiener-juwelen.at	ADDED	WOOCOMMERCE	ls_01m6gnd7dhevwrsbwnp0tyg3dn	pty_01m6gnd7d1e6t8qrnse2y2061c	2026-11-03T12:16:12.715807Z			https://wiener-juwelen.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wiener-moderne.at	DEFERRED				2026-11-25T15:31:10.770308Z	PRIMARY_TLS_FAILURE		http://wiener-moderne.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 wiener-werkstaette-postkarten.com	EXCLUDED				2026-11-26T19:21:37.134609Z	AUCTION_BUSINESS		https://www.wiener-werkstaette-postkarten.com/de/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
@@ -871,6 +904,7 @@ zeichenfabrik.at	EXCLUDED				2026-11-25T15:34:45.874670Z	NOT_A_DEALER		https://w
 zeitloos.at	DEFERRED				2026-12-16T06:59:25.571255Z	LEGAL_OPERATOR_AND_CURRENT_STOCK_UNVERIFIED		https://www.zeitloos.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 zeitreise-baden.at	DEFERRED	WIX_STORES			2026-12-16T15:02:51.216684Z	EXISTING_LIVE_SOURCE_RECONCILIATION		https://zeitreise-baden.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 zeitspecht.com	EXCLUDED				2026-12-15T09:42:16.786582Z	OUTSIDE_SPECIALIST_ANTIQUES_SCOPE		https://www.zeitspecht.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
+zeitspiel.at	EXCLUDED				2026-12-17T07:19:23.252106Z	NEW_GOODS_MIX		https://zeitspiel.at/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 zeitwende.shop	EXCLUDED				2026-11-25T15:27:47.735477Z	NO_INSPECTABLE_ONLINE_STOCK		https://www.zeitwende.shop/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 zellervanalmsick.com	EXCLUDED				2026-11-25T15:34:45.862495Z	CONTEMPORARY_ART		https://www.zellervanalmsick.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN
 zimmermann-kratochwill.com	DEFERRED				2026-12-15T09:41:20.661610Z	PRIMARY_SITE_UNAVAILABLE		https://zimmermann-kratochwill.com/	data/dealer-discovery/countries/AT/dealers.jsonl	DEALER_DOMAIN

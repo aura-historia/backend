@@ -2,7 +2,7 @@
 
 Country: Austria, ISO 3166-1 alpha-2 **AT**. Continuous research and API onboarding authorized from 2026-11-03 until stopped or country coverage is confidently exhausted.
 
-[Ledger](dealers.jsonl) holds reviewed evidence and mutation checkpoints, [index](index.tsv) lists all owned components, [frontier](frontier.jsonl) holds leads and follow-ups, and [searches](searches.jsonl) records coverage. The full [verification](verification.json) for [checkpoint `2026-12-16-at-07`](checkpoint.json) passed for **155 Austrian-ledger sources**, **154 Parties**, **185 locations**, and **95 shipping profiles**. Fourteen sources have empty ingestion, including the new source. The previous [verification exceptions](verification-exceptions.json) are historical. Paid-data spend **$0**.
+[Ledger](dealers.jsonl) holds reviewed evidence and mutation checkpoints, [index](index.tsv) lists all owned components, [frontier](frontier.jsonl) holds leads and follow-ups, and [searches](searches.jsonl) records coverage. The full [verification](verification.json) for [checkpoint `2026-12-17-at-03`](checkpoint.json) passed for **159 Austrian-ledger sources**, **158 Parties**, **193 locations**, and **99 shipping profiles**. Eighteen sources have empty ingestion. The previous [verification exceptions](verification-exceptions.json) are historical. Paid-data spend **$0**.
 
 Write only this directory. Read every ledger, including nested hosted ledgers, before claiming identities. Existing Austrian identities in Germany’s ledger stay owned there. Queue proposed enrichment here for that owner. Assign new dealers by verified business home country. Work through public research and the Aura Historia admin API without merchant contact, paid research tools, dealer accounts or crawling.
 
@@ -138,3 +138,53 @@ The estimated ceiling remains **200** eligible dealers. The live country count r
 Antique Parquet provides item-specific quotes for original historic flooring and publishes worldwide delivery, with insured delivery to US projects. The registered address in Vienna and the main warehouse in Kleinneusiedl have different roles. The warehouse record uses town and postal code because the dealer describes it relative to a neighbouring property. The registered-address geocode is ambiguous. Source inventory resolves to Austria, with no premises pin. Delivery fees, dispatch origin and purchased collection remain unverified.
 
 Five candidates were deferred and four excluded. The regional and specialist follow-up largely recaptured known dealers or uncovered marketplace-dependent, modern or unavailable stock. The active offer checks for Halbedel Numismatik showed that a category availability count can disagree with directly inspected item pages.
+
+
+## 2026-12-16 specialist books and original ephemera follow-up
+
+The estimated ceiling remains **200** eligible dealers. The live country count rose from **186 to 187 sources (93.5% of the estimate)**, with **172 monitored (86%)**.
+
+Bücher Ernst's itemized catalogue contains original historical newspapers and framed maps. The active offer checks confirmed prices, availability and checkout controls for examples from 1916, 1955 and 1969. Edition details in the map images establish a period-stock majority. The operator's older descriptive site is recorded under the same business, with the separate itemized Odoo shop as the source.
+
+Both Vienna branches have verified premises points. Purchases from this source can be collected at the Gumpendorfer Straße main shop. The dealer advertises delivery, with country coverage and fees unresolved in the current terms. Newspaper charges from its legacy by-date ordering page were kept in that separate scope.
+
+The remaining review yielded two ledger deferrals, two exclusions and several frontier notes. Regional and trade-directory probes mainly returned known sources, unrelated new stock or sellers with insufficient native evidence. The round closed near saturation with no paid research.
+
+
+## 2026-12-16 antique toys and model railways follow-up
+
+The estimated ceiling remains **200** eligible dealers (working range 190–225). The live country count rose from **187 to 188 sources (94% of the estimate)**, with **172 monitored (86%)**.
+
+World of Toy offers original tinplate toys, model railways and construction sets through its own Jimdo shop. At least 21 of the 25 available catalogue entries are documented as original pieces made before 1970. The trade registry corroborates Karin Kanzler as the mail-order operator.
+
+The Salzburg registered address has a verified premises point. The Wals-Siezenheim address is recorded as correspondence. The native checkout policy lists free standard delivery in Austria and collection by telephone appointment. The policy leaves the exact pickup address and dispatch origin unverified, and publishes no confirmed foreign destinations.
+
+The follow-up recorded two exclusions and two deferrals. The remaining probes largely found managed sellers, mixed new and old offerings or sellers without a current native catalogue. Paid research cost $0.
+
+
+## 2026-12-16 trade directory and specialist follow-up
+
+The estimated ceiling remains **200** eligible dealers (working range 190–225). The live country count is **188 located sources (94% of the estimate)**, with **172 monitored (86%)**. A 50-profile sample of the Vienna trade directory, marketplace seller lookups and regional and specialist searches produced five ledger deferrals, two exclusions and one foreign referral. No new dealer qualified this round. Paid research cost $0.
+
+The Austrian trade register corroborated Galerie Sternat’s operator. The gallery’s item pages have insufficient current sale evidence. Design 1900–2000 has a priced site and a dated liquidation notice, with ongoing trading unverified. Der Vintage Laden has priced period pieces and a substantial record assortment from later decades. Its pre-1970 stock share remains unresolved. Shipping and address evidence for these holds is recorded in the ledger where published.
+
+
+## 2026-12-17 national coverage check and close
+
+Austria's discovery pass is complete. The estimate is **200 eligible dealers** with a working range of 190–225. Austria has **189 located listing sources (94.5% of the estimate)** and **172 monitored (86%)**. These coverage counts use public sources. The Austrian ledger separately verifies the resources it owns.
+
+The [OpenStreetMap Austria extract](https://download.geofabrik.de/europe/austria/index.html) supplied 421 relevant shop records after filtering the explicit non-Austrian entry. Of 205 records tagged as antique shops, 60 had website links and 53 of those matched live or ledger domains before the run. The remaining linked shops, promising shop names and trade-directory leads produced one qualified addition. A bounded recheck of 70 previously inaccessible domains produced no further eligible sources. The search log records four exclusions, four deferrals and the basis for closing. Dated frontier holds document the specific evidence needed to revisit them as stock and ownership change.
+
+Design Store Vienna's catalogue has an established original period majority and a separate sold archive. The Vienna showroom and the registered Purkersdorf address both have verified premises points. The active shipping profile records insured dispatch in three to five business days after payment, with the carrier chosen and paid by the buyer. Destinations, dispatch origin and purchased collection are unresolved. Paid research cost $0.
+
+
+## 2026-12-17 specialist coverage check and close
+
+Austria has **190 located sources (95% of the 200-dealer estimate)** and **172 monitored (86%)**. The working estimate range remains 190–225. Austria's independent discovery is complete at the observed marginal yield.
+
+A second national map pass covered 49 specialist book, vintage and restoration records. Of 24 linked sites, 17 already matched the live catalogue or a ledger. The remaining links and promising name-only records yielded no qualifying addition. Focused watch searches produced one independent Vienna dealer. The subsequent searches primarily returned workshops without online stock, already-known dealers and shops focused on newer watches. The search log records four exclusions, four evidence-specific holds and one lead for Poland.
+
+Vintage Portfolio's native stock establishes the original period majority. Its Vienna appointment showroom and pickup station has a verified premises point. The separate bank-vault storage has no public location and the source default carries only a business association. The active delivery profile retains worldwide coverage and insured tracking with item-level eligibility unresolved. Watch-specific rates, lead times and the collection-only clock exception are documented in the ledger. Paid research cost $0.
+
+
+The [specialist directory](https://www.findart.cc/sitemap.xml) follow-up reviewed 79 profiles, including 33 with Austrian addresses. Sixteen already matched a live or ledger domain. Follow-up on the others and parallel searches for period radios, lighting and carpets yielded zero eligible additions, four exclusions and six dated holds. The Austrian register records deletion of the Bad Aussee operator tied to an otherwise reachable legacy catalogue. Both priced SuperSonic Vienna products were out of stock. The country estimate and verified public source counts above stand. Paid research cost $0.

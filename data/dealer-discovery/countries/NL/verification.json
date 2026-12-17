@@ -1,26 +1,26 @@
 {
-  "run": "2026-12-15-nl-r6",
-  "verifiedAt": "2026-12-16T14:37:25.579666Z",
+  "run": "2026-12-15-nl-r9",
+  "verifiedAt": "2026-12-17T07:10:36.793778Z",
   "scope": "INCREMENTAL",
   "environment": "https://api.aura-historia.com",
   "fullVerifiedAt": "2026-12-15T19:59:29.419282Z",
-  "dealersCheckedThisRun": 0,
-  "dealersReused": 468,
+  "dealersCheckedThisRun": 1,
+  "dealersReused": 480,
   "counts": {
-    "parties": 457,
-    "listingSources": 468,
-    "locations": 481,
+    "parties": 468,
+    "listingSources": 481,
+    "locations": 494,
     "logos": 309,
-    "identifiedPlatforms": 383,
-    "deliveryProfiles": 333,
-    "emptyIngestionMethods": 405,
+    "identifiedPlatforms": 393,
+    "deliveryProfiles": 342,
+    "emptyIngestionMethods": 418,
     "ingestionConfigured": 63,
-    "excluded": 978,
-    "deferred": 226
+    "excluded": 988,
+    "deferred": 234
   },
   "environmentCounts": {
-    "parties": 6842,
-    "listingSources": 6907
+    "parties": 6877,
+    "listingSources": 6944
   },
   "paidDataSpendUsd": 1.12,
   "checks": [
@@ -1986,6 +1986,19 @@
       "verified": true,
       "verifiedAt": "2026-12-15T19:58:59.320539Z",
       "observationDigest": "170dd9d5a24b852485bb720dc0670d5d42c86e3f5d7d51e3222e7d53bbdcf0a2"
+    },
+    {
+      "domain": "heiligehandel.com",
+      "listingSourceId": "ls_01ma1d5d5peaavg4hgdng378sq",
+      "partyId": "pty_01m6db49kxe1tam58598rg2dhn",
+      "locations": 2,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:06:43.753317Z",
+      "observationDigest": "84d040f5a841b43c1d5686a30bdda52723d0eb02273729bddd9d8170f37969ea"
     },
     {
       "domain": "florisatus.nl",
@@ -4397,6 +4410,19 @@
       "observationDigest": "9cba6225cb802cbf20d433eafe38329a8b7f464948c762eeec1bdd3755ec2a58"
     },
     {
+      "domain": "nicovandenassem.nl",
+      "listingSourceId": "ls_01ma1dcqq5e6k9238mfw4thyj5",
+      "partyId": "pty_01ma1dcqq0ezv9cv509tatah4y",
+      "locations": 2,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:10:36.788932Z",
+      "observationDigest": "8fb57951c9e02c91b575c74c55fb29f3d105f9302782dfa79058a1ec4ec85757"
+    },
+    {
       "domain": "hollandiahousewares.com",
       "listingSourceId": "ls_01m9629z4fegjrarcm056e8x8w",
       "partyId": "pty_01m9629z4ce0ya233d96yrjtv8",
@@ -5450,6 +5476,19 @@
       "observationDigest": "c12fd449faa3789fb1d1ceb106e296e9e22f05b38717a8fdd9ccdf8443a4135c"
     },
     {
+      "domain": "rg-docs.com",
+      "listingSourceId": "ls_01m9zmxt0ketstq71yx4s4ech9",
+      "partyId": "pty_01m98hs5j8e8madzxrvbnjvwf3",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOUWWEB",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.369082Z",
+      "observationDigest": "821c3d9c8b124913768d227a5fe5ff9f367d5f8bc6a2281bddf1c198fc0f1b57"
+    },
+    {
       "domain": "hbmilitaria.nl",
       "listingSourceId": "ls_01m98hyegwe6tths8kxgnebr56",
       "partyId": "pty_01m98hyegsef3tr48mrr3qbs79",
@@ -5983,6 +6022,19 @@
       "observationDigest": "04a6eeb50f9fcb283392cdbab19a95ca544e506399de44c5d2a7ed2a39fd61fe"
     },
     {
+      "domain": "puurnostalgie.nl",
+      "listingSourceId": "ls_01ma1d5eg5efvtp86mrz214bme",
+      "partyId": "pty_01ma1d5eg4e5f90spx3742g64e",
+      "locations": 1,
+      "logo": false,
+      "platform": "JOUWWEB",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:06:43.743916Z",
+      "observationDigest": "da8ef82e5062aa7e69c3c88a8efcba3af73260c4779e2ac03e29cb250ff6b840"
+    },
+    {
       "domain": "galleryelskamp.com",
       "listingSourceId": "ls_01m9wz09vbee1bw3pyvvknpb7f",
       "partyId": "pty_01m9wz09vaeaxrtd0zq65xa9ad",
@@ -6241,6 +6293,123 @@
       "verified": true,
       "verifiedAt": "2026-12-16T14:35:09.970622Z",
       "observationDigest": "4415099b4bd53dd74935b4693c480c639b273f87f124ee4715f59a287df28f82"
+    },
+    {
+      "domain": "menkenworksofart.com",
+      "listingSourceId": "ls_01m9zmxve8efaba3z224r5gq5p",
+      "partyId": "pty_01m9zmxve6e0et1tmhfyfdnkmn",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.345384Z",
+      "observationDigest": "9f7f182110970b0bfa4293e051f10b0d5488c751020e18da44eda4f87eafbc3c"
+    },
+    {
+      "domain": "patergratiaorientalart.com",
+      "listingSourceId": "ls_01m9zmxwvme49bxq104eqtzwa4",
+      "partyId": "pty_01m9zmxwvjeryamhp9twcq0xtb",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.356752Z",
+      "observationDigest": "98eef609964ee1375b145f9761a01199a0abc6c9f7b9937865a21bae9f634795"
+    },
+    {
+      "domain": "frisianumismatica.nl",
+      "listingSourceId": "ls_01m9zmxy6wengt1p6bzc9ernv0",
+      "partyId": "pty_01m9zmxy6vefssrc1nw58zwk8z",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.589085Z",
+      "observationDigest": "770a6e23c595233f273fb2f6c7d8c6494e23599c5ff211694a1d816f44f26e95"
+    },
+    {
+      "domain": "artdecodoesburg.com",
+      "listingSourceId": "ls_01m9zmxzm6e57a5st87qbgm3r0",
+      "partyId": "pty_01m9zmxzm5e36arf641narddbr",
+      "locations": 1,
+      "logo": false,
+      "platform": null,
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.566636Z",
+      "observationDigest": "3caa48e1e65d42bb772ebdf717c368a571aef564dd4af8173b420d32d8af7789"
+    },
+    {
+      "domain": "priorityseating.nl",
+      "listingSourceId": "ls_01ma07wbtfepwazam1pq8gwr0n",
+      "partyId": "pty_01ma07wbtae4n8439btx34brt1",
+      "locations": 1,
+      "logo": false,
+      "platform": "SQUARESPACE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:16:27.816903Z",
+      "observationDigest": "b13fd4617d25d5c5c360e27f4fac93cc2f0ce57c503634ed630b19bd8a3402d0"
+    },
+    {
+      "domain": "retrorevolution.nl",
+      "listingSourceId": "ls_01ma07wddte0tajnx670crbxjk",
+      "partyId": "pty_01ma07wddpe04smq4drch5d88f",
+      "locations": 1,
+      "logo": false,
+      "platform": "PRESTASHOP",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-16T20:15:56.802181Z",
+      "observationDigest": "10797c264edcd69804ea288f12354f23afd6bb848719b4948040f1d6e6854174"
+    },
+    {
+      "domain": "veenbrinkdesign.com",
+      "listingSourceId": "ls_01ma1d5g4tey8tctmrjzp9gt3p",
+      "partyId": "pty_01ma1d5g4recr86grfk96fa60z",
+      "locations": 1,
+      "logo": false,
+      "platform": "WOOCOMMERCE",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:06:43.751189Z",
+      "observationDigest": "2ff3393724bb98bc5c9bed7601d89c7eb914407b4e90818cad79f2591106ce58"
+    },
+    {
+      "domain": "tintoy-collector.com",
+      "listingSourceId": "ls_01ma1d5hrvevzthr1tt862pq1q",
+      "partyId": "pty_01ma1d5hrseanvhksf6278fv7r",
+      "locations": 1,
+      "logo": false,
+      "platform": "EPAGES",
+      "deliveryProfile": true,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:06:44.048823Z",
+      "observationDigest": "c20b053b891d4090757e43f53afe81eadec9888ecd7cf79f0401efa01f65da8c"
+    },
+    {
+      "domain": "galeriedickvanstraten.nl",
+      "listingSourceId": "ls_01ma1d5kgwectsdnqg0r9rnsc4",
+      "partyId": "pty_01ma1d5kgvehf9bhsaqzprx39y",
+      "locations": 1,
+      "logo": false,
+      "platform": "WORDPRESS",
+      "deliveryProfile": false,
+      "ingestionMethods": [],
+      "verified": true,
+      "verifiedAt": "2026-12-17T07:06:44.018949Z",
+      "observationDigest": "dd865192e51dab5e1b47e2f408ee53a7f064ce1ad0f8443d765042b37bbb697f"
     }
   ],
   "ledgerComponents": [
@@ -6248,54 +6417,58 @@
       "ledger": "data/dealer-discovery/countries/NL/dealers.jsonl",
       "verification": "data/dealer-discovery/countries/NL/verification-root.json",
       "scope": "INCREMENTAL",
-      "verifiedAt": "2026-12-16T14:37:25.579666Z",
+      "verifiedAt": "2026-12-17T07:10:36.793778Z",
       "fullVerifiedAt": "2026-12-15T19:59:29.419282Z"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/bries-en-bloei/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T14:37:39.383892Z",
+      "verifiedAt": "2026-12-17T07:10:39.501346Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6ehk5kdens99f5ryhwwfbsb"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/depot-j-j/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T14:37:39.416338Z",
+      "verifiedAt": "2026-12-17T07:10:39.530628Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6e9j7vpewprwwrdtxe8fwmh"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/kunstkabinet/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T14:37:39.445954Z",
+      "verifiedAt": "2026-12-17T07:10:39.561695Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6ejvg67eyqtxdzwws2n1d24"
     },
     {
       "ledger": "data/dealer-discovery/countries/NL/hosted/verzamelkramer/dealers.jsonl",
       "scope": "REMOVAL_READBACK",
-      "verifiedAt": "2026-12-16T14:37:39.476344Z",
+      "verifiedAt": "2026-12-17T07:10:39.591511Z",
       "excluded": 1,
       "removedSourceId": "ls_01m6f5pr0te2v854neqjje13qt"
     }
   ],
   "coverageCheckpoint": {
-    "locatedDealerSources": 467,
-    "locatedManagedSources": 467,
+    "locatedDealerSources": 480,
+    "locatedManagedSources": 480,
     "locatedOtherSources": 0,
     "managedWithoutDutchDefault": [
       "clercqmilitaria.nl"
     ]
   },
   "currentRunAdditions": {
-    "newSources": 23,
-    "verifiedMapPoints": 15,
-    "shippingProfiles": 18,
+    "newSources": 36,
+    "verifiedMapPoints": 20,
+    "shippingProfiles": 27,
     "positions": {
+      "heiligehandel.com": true,
       "dutchcoinlegacy.nl": false,
+      "nicovandenassem.nl": true,
       "argento.gallery": false,
+      "rg-docs.com": false,
       "antiekboerderijstory.nl": true,
+      "puurnostalgie.nl": false,
       "galleryelskamp.com": true,
       "het-franse-huis.nl": true,
       "rengersart.nl": true,
@@ -6315,15 +6488,26 @@
       "tim-tom.nl": true,
       "studioninedesign.nl": true,
       "woodstockdesign.nl": true,
-      "originaljukeboxcompany.nl": true
+      "originaljukeboxcompany.nl": true,
+      "menkenworksofart.com": true,
+      "patergratiaorientalart.com": false,
+      "frisianumismatica.nl": true,
+      "artdecodoesburg.com": true,
+      "priorityseating.nl": false,
+      "retrorevolution.nl": false,
+      "veenbrinkdesign.com": false,
+      "tintoy-collector.com": false,
+      "galeriedickvanstraten.nl": false
     },
     "paidExternalDataSpendUsd": 0
   },
   "latestRoundAdditions": {
-    "newSources": 0,
-    "verifiedMapPoints": 0,
+    "newSources": 1,
+    "verifiedMapPoints": 1,
     "shippingProfiles": 0,
-    "positions": {},
+    "positions": {
+      "nicovandenassem.nl": true
+    },
     "paidExternalDataSpendUsd": 0
   }
 }
