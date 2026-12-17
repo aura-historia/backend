@@ -27,11 +27,10 @@ use search_filter_postgres::{
 };
 use search_filter_service::ports::{
     SearchFilterMatchListQuery, SearchFilterMatchNotificationSourceReader,
-    SearchFilterMatchNotificationSourceReaderFactory, SearchFilterMatchPersistOutcome,
-    SearchFilterMatchReader, SearchFilterMatchRepository, SearchFilterMatchRepositoryFactory,
-    SearchFilterMatchWriter, SearchFilterMatchWriterFactory, SearchFilterQuotaReader,
-    SearchFilterQuotaReaderFactory, SearchFilterReader, SearchFilterRepository,
-    SearchFilterRepositoryFactory,
+    SearchFilterMatchNotificationSourceReaderFactory, SearchFilterMatchReader,
+    SearchFilterMatchRepository, SearchFilterMatchRepositoryFactory, SearchFilterMatchWriter,
+    SearchFilterMatchWriterFactory, SearchFilterQuotaReader, SearchFilterQuotaReaderFactory,
+    SearchFilterReader, SearchFilterRepository, SearchFilterRepositoryFactory,
 };
 use std::time::Duration;
 use test_api::{IntegrationTestService, Postgres, aura_integration_test, get_postgres_client};
@@ -198,7 +197,7 @@ async fn should_insert_find_and_update_search_filter_match() {
 }
 
 #[aura_integration_test(services = [BUSINESS_SCHEMA], isolated = true)]
-async fn should_persist_one_match_when_single_and_batch_completions_overlap() {
+async fn should_persist_one_match_when_matching_runs_overlap() {
     let result: Result<(), Box<dyn std::error::Error>> = async {
         let pool = get_postgres_client().await;
         let unit = SqlxUnitOfWork::new(pool.clone());
@@ -212,6 +211,7 @@ async fn should_persist_one_match_when_single_and_batch_completions_overlap() {
             captured_at: time::OffsetDateTime::UNIX_EPOCH,
             maximum_per_item: money::Price::new(500_u64.into(), Currency::Usd),
         });
+        let run_end = seed_matching_run(&pool).await;
         let mut setup = unit.begin().await?;
         SqlxSearchFilterRepositoryFactory
             .in_transaction(&mut setup)
@@ -222,20 +222,18 @@ async fn should_persist_one_match_when_single_and_batch_completions_overlap() {
         let blocker_pid = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(first.connection())
             .await?;
-        assert_eq!(
-            SearchFilterMatchPersistOutcome::Inserted,
-            SqlxSearchFilterMatchWriterFactory
-                .in_transaction(&mut first)
-                .insert_if_absent(&matched)
-                .await?
-        );
+        let first_run = SqlxSearchFilterMatchWriterFactory
+            .in_transaction(&mut first)
+            .insert_for_run(std::slice::from_ref(&matched), run_end)
+            .await?;
+        assert_eq!((1, 0), (first_run.inserted, first_run.already_exists));
         let duplicate = async {
             let mut tx = unit.begin().await?;
             let mut different_result = matched.clone();
             different_result.shipping_match_valuation = None;
             let outcome = SqlxSearchFilterMatchWriterFactory
                 .in_transaction(&mut tx)
-                .insert_all_if_absent(&[different_result])
+                .insert_for_run(&[different_result], run_end)
                 .await?;
             tx.commit().await?;
             Ok::<_, Box<dyn std::error::Error>>(outcome)
@@ -274,6 +272,7 @@ async fn should_keep_exact_historical_match_source_after_unrelated_newer_product
         let filter = sample_filter(user_id, "historical match");
         let product_id = seed_product(&pool, "historical-match-product").await;
         let original = seed_product_event(&pool, product_id).await;
+        let run_end = seed_matching_run(&pool).await;
         let mut tx = unit.begin().await?;
         SqlxSearchFilterRepositoryFactory
             .in_transaction(&mut tx)
@@ -281,7 +280,7 @@ async fn should_keep_exact_historical_match_source_after_unrelated_newer_product
             .await?;
         SqlxSearchFilterMatchWriterFactory
             .in_transaction(&mut tx)
-            .insert_if_absent(&product_match(&filter, product_id, original))
+            .insert_for_run(&[product_match(&filter, product_id, original)], run_end)
             .await?;
         tx.commit().await?;
         let newer = seed_product_event(&pool, product_id).await;
@@ -298,13 +297,11 @@ async fn should_keep_exact_historical_match_source_after_unrelated_newer_product
                 .await?
                 .is_none()
         );
-        assert_eq!(
-            SearchFilterMatchPersistOutcome::AlreadyExists,
-            SqlxSearchFilterMatchWriterFactory
-                .in_transaction(&mut tx)
-                .insert_if_absent(&product_match(&filter, product_id, newer))
-                .await?
-        );
+        let replay = SqlxSearchFilterMatchWriterFactory
+            .in_transaction(&mut tx)
+            .insert_for_run(&[product_match(&filter, product_id, newer)], run_end)
+            .await?;
+        assert_eq!((0, 1), (replay.inserted, replay.already_exists));
         tx.commit().await?;
         Ok(())
     }
@@ -464,6 +461,16 @@ async fn seed_product(pool: &sqlx::PgPool, source_listing_id: &str) -> ProductLi
         .await
         .unwrap_or_else(|error| panic!("seed commit failed: {error:?}"));
     product_listing_id
+}
+
+async fn seed_matching_run(pool: &sqlx::PgPool) -> time::OffsetDateTime {
+    let window_end = time::OffsetDateTime::UNIX_EPOCH;
+    sqlx::query("INSERT INTO search_filter_matching_runs (window_end) VALUES ($1)")
+        .bind(window_end)
+        .execute(pool)
+        .await
+        .unwrap_or_else(|error| panic!("seed matching run failed: {error:?}"));
+    window_end
 }
 
 async fn seed_fx_rate(pool: &sqlx::PgPool) -> FxRateId {
