@@ -23,26 +23,50 @@ each dealer still requires its own qualification.
 [searches.jsonl](searches.jsonl) records recent queries and duplicate-filter results.
 Check it before repeating regional searches; search results remain leads, not import evidence.
 
-Current production checkpoint `2026-11-04-de-301`: **792 Parties and 797 listing sources**,
-**918 locations**, **519 original logo URLs**, **514 advertised-delivery profiles/defaults**,
-and **691 identified platforms**. Discovery created every ingestion list empty.
-The latest live read finds **510 empty** and **287 nonempty** lists; older records now
-contain `WEB_CRAWL`. Standard country verification therefore fails its all-empty
-assertion, while identity, presentation and dated location/profile/default readbacks
-match. Discovery has not changed those live ingestion settings. A Party
-represents the business/operator; the API has no additional organization-create resource.
-This workflow has not submitted product listings. Paid search, Places, lead verification
-and treg spend: **$0**.
+Production had **913 active German dealer sources on 2026-12-17**, of which **897 were
+monitored**. The ledger contains 907 added sources, including 32 historical non-German
+sources. The production German total also includes 38 December 10 additions whose
+observations are absent from this ledger. Live identity checks cover those sources for
+duplicate prevention. The compact index lists the ledger's 2,560 exclusions and 1,455
+deferrals, with evidence, omissions and review dates in the ledger.
 
-The ledger currently records **154 excluded** and **446 deferred** domains. Use the compact
-index for names, IDs, platforms and decision codes, and the ledger for evidence, omissions
-and revisit dates. Research deferrals are not fraud findings. Primary closure notices
-exclude inactive businesses; a closed historic branch or showroom does not by itself
-exclude a dealer that demonstrably continues trading online or at fairs.
+## 2026-12-17 Germany discovery and ceiling
 
-Work is **ongoing at the user's request**. Checkpoint batches and continue discovery;
-do not end the task merely because a batch completed. Stop only on a user instruction
-or an actual blocking condition, preserving enough evidence and IDs to resume.
+| Round | Recorded decisions | Added sources | Excluded | Deferred | Active German sources | Published ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 49 | 13 | 22 | 14 | 912 | 1,000 |
+| 2 | 35 | 1 | 23 | 11 | 913 | 1,000 |
+
+The 14 sources cover 13 new operators and one distinct catalogue under an existing
+operator. All source, location and delivery defaults were read back live. Thirteen
+sources have delivery profiles, and all 15 location references across the new sources,
+including the reused site, have verified premises-precision results. These points
+preserve the recorded site roles. Musik-Antiquariat Heiner Rekeszus has unverified
+delivery terms. Conflicting rates and item-specific restrictions remain in the
+observations. Filmposter's existing profile now reflects resumed delivery to every EU
+country, with the confirmed domestic and EU rates. Its selected profile ID is retained.
+The run used free search and first-party fetches. Paid research data spend was USD 0.
+Every new source has empty ingestion.
+
+The prior ceiling of 1,035 used 891 ledger-owned sources at the recapture freeze, 32
+of which have non-German defaults. Applying the same recapture adjustment to the
+859 German sources yields approximately 998, rounded to **1,000**. The working range
+is **965–1,075**, scaled from the previous pooled range. The December 10 sample contained
+21 already onboarded of 22 qualifying dealers and 13 unresolved domains. Its small
+sample and search coverage limit the precision of the estimate. Both rounds published
+their evidence and ceiling through the admin API.
+
+Building salvage lists, historic paper and technical collectibles produced most new
+leads in round 1. In round 2, searches across antique textiles, ceramics, jewelry,
+instruments, toys and selected regions produced one addition from 35 recorded decisions.
+The pass ended at **91.3% onboarded and 89.7% monitored**. Future yield is most likely
+to come from new own-site catalogues and previously unresolved sites when their
+evidence changes. Four incidental foreign leads are queued for country owners.
+
+The [current readback](verification-current.json) records two existing live source URLs
+that point to reviewed aliases of their ledger domains. These differences prevent the
+strict verifier from refreshing [its last all-pass snapshot](verification.json).
+Ownership and other checked fields matched for those sources.
 
 ## 2026-11-20 parallel run
 

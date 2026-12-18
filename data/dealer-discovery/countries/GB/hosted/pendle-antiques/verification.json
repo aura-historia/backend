@@ -1,47 +1,50 @@
 {
-  "run": "2026-11-03-gb-147",
-  "verifiedAt": "2026-11-03T09:10:12.343898Z",
-  "scope": "INCREMENTAL",
+  "run": "2026-12-17-gb-r1",
+  "verifiedAt": "2026-12-17T14:40:40.829437Z",
+  "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-03T08:41:46.872026Z",
-  "dealersCheckedThisRun": 0,
-  "dealersReused": 1,
+  "fullVerifiedAt": "2026-12-17T14:40:40.829437Z",
+  "dealersCheckedThisRun": 1,
+  "dealersReused": 0,
   "counts": {
     "parties": 1,
     "listingSources": 1,
-    "locations": 1,
+    "locations": 2,
     "logos": 0,
     "identifiedPlatforms": 1,
     "deliveryProfiles": 0,
-    "emptyIngestionMethods": 1,
-    "excluded": 0,
+    "emptyIngestionMethods": 0,
+    "ingestionConfigured": 1,
+    "excluded": 1,
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 1981,
-    "listingSources": 2005
+    "parties": 6899,
+    "listingSources": 6966
   },
   "paidDataSpendUsd": 0.0,
   "checks": [
     "Live managed Party contacts and ownership match reviewed evidence",
     "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
-    "Managed ingestion lists empty; platform metadata independent",
+    "Live ingestion methods recorded per dealer (discovery never enables them); platform metadata independent",
     "Profile terms and active defaults match reviewed observations",
-    "Inventory inheritance requires explicit separate evidence"
+    "Inventory inheritance has explicit evidence or the single-location dealer policy"
   ],
   "dealers": [
     {
-      "domain": "antiques-atlas.com",
-      "listingSourceId": "ls_01m6fbngfnevabtf0zk20zwa9b",
+      "domain": "pendleantiques.co.uk",
+      "listingSourceId": "ls_01m8hxgdhme268f3z2w410p4xy",
       "partyId": "pty_01m6fbngfeektv5mnb27pm15qh",
-      "locations": 1,
+      "locations": 2,
       "logo": false,
-      "platform": "ANTIQUES_ATLAS",
+      "platform": "SELLINGANTIQUES",
       "deliveryProfile": false,
-      "ingestionMethods": [],
+      "ingestionMethods": [
+        "WEB_CRAWL"
+      ],
       "verified": true,
-      "verifiedAt": "2026-11-03T08:41:46.871798Z",
-      "observationDigest": "d21b2a8c1e0a807c76325691970c7669e20f2511574272c20b73489d42ca0a03"
+      "verifiedAt": "2026-12-17T14:40:40.820395Z",
+      "observationDigest": "f53e2fc857e2dde09848440a138767890512bc8477f6b7c8951e7544ae600a21"
     }
   ]
 }

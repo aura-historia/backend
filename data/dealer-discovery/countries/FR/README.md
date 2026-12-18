@@ -1,5 +1,20 @@
 # France dealer discovery
 
+## 2026-12-17 France discovery
+
+The restored December 10 journal contains 929 sources whose identities matched the live admin snapshot. The current counts below come from the France admin location filter and the ledger verifier. The map counts sources with a configured ingestion method. New discoveries enter with empty ingestion.
+
+| Round | Added | Excluded | Deferred | Delivery profiles added | Active sources located in France | Monitored | Ceiling |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Baseline | — | — | — | — | 928 | 928 | 1,060 |
+| 1 · Regional, specialist and cross-country leads | 15 | 6 | 19 | 13 | 943 (89.0%) | 928 | 1,060 |
+
+The working range remains **985–1,105**. Two targeted fresh web lanes found 35 already-onboarded dealers and six new eligible dealers among 97 screenings. The sample intentionally enriched with 18 cross-country handoff leads produced nine eligible additions. It measures the yield of that queue. Remaining pools include historical ephemera, regional architectural and tableware specialists, and shops with incomplete stock dating, ownership or accessibility evidence. Paid-data spend for the current run is **USD 0**, with **USD 1.12** recorded cumulatively. [Search samples](searches.jsonl) · [Frontier](frontier.jsonl) · [Live verification](verification.json)
+
+Brocartes has an explicit 28-destination policy with checkout rates. Scripofrance links free collection to its Béziers shop address and records 15 working days for dispatch. Chez Pluie confirms the common Sablet stock and dispatch site and worldwide tracked delivery. Pyrontique has separate French and British warehouses, so the source carries no single inventory location. Cap d’Antic retains metropolitan and non-enumerated foreign delivery language. Ambiance 50’s offers pickup in Paris and Savigny-sur-Orge by appointment, with exact sites unconfirmed. [Brocartes policy](https://brocartes.fr/policies/shipping-policy) · [Scripofrance delivery](https://scripofrance.com/fr/content/1-paiement-et-livraison) · [Chez Pluie operations](https://www.chezpluie.com/pages/about-us) · [Pyrontique operations](https://www.pyrontique.com/about-us) · [Cap d’Antic policy](https://capdantic.com/politique-expedition) · [Ambiance 50’s delivery](https://www.ambiance50s.com/blank-3)
+
+## Earlier discovery history
+
 Owned scope: France (`FR`). Read all country ledgers for duplicates; write only this directory and resources owned by this ledger. Earlier French records in Germany's ledger remain owned by that ledger until an explicit handoff.
 
 Ongoing goal: continue free research and verified API onboarding until the user stops. Only dealers with direct art and antiques relevance qualify; general recent secondhand, unrelated collectibles and decorative retail alone are insufficient. Credentials stay in `/tmp/aura-dealer-credential` (owner-only); raw pages/assets and API snapshots are cached outside the repository under `/tmp/aura-dealer-discovery/FR/`.
@@ -608,3 +623,14 @@ AddedDivanak/LauraDivanach originalpaintedmetalpanel andEstampesDeMinuit/AliceBr
 
 
 AddedGaleriesNicolasBourriaud verifiedhistoricalbronze/currentforsale andGalerieDeLInstitut originaloil/currentselectedWoo19236instock/enquiryacquisition. InstitutcurrentlegalQUEDILLART350528097 uniquelyresolvedbyexactregisteredtrade andall3primaryactiveParispremises; formerBouquinerielabelnotformalcurrentname. Extra liveAPIoldnames/mail/secondaryphones0matches. DeferredMazariniTLSNov11. Createdresources/defaultsreadback; audit/indexdone. Strictfailedonly105externalingestion,0othermetadata differences. FULL355next. RelatedArenthonprivatecataloguequeuedforprimaryqualificationunderownFRParty. No paiddata/ingestionchanges. Audit and index passed. Strict country verification remains unsuccessful: 105 live sources have nonempty ingestion; other metadata differences: 0. See verification-attempt.json and metadata-review.json. Last passed run 2026-11-03-fr-251; no discovery ingestion changes, no unresolved discovery writes, $0 paid spend. Continue research; the next scheduled complete resource review is FULL355. Strict full-country verification still requires ingestion reconciliation.
+
+### 2026-12-10 revisit of deferred decisions and ceiling estimate
+- Ledger now 929 ADDED / 2626 EXCLUDED / 322 DEFERRED (ADDED was 881 before the revisit). Verification: incremental `2026-12-10-FR-revisit` in [verification.json](verification.json); 814 of the verified sources have ingestion configured by the owner (discovery leaves it empty).
+- Revisit: 208 live deferred domains re-read under the current policy (46 now ADDED, 110 EXCLUDED, 52 still DEFERRED); 193 unreachable domains (DNS-dead, parked, hijacked, TLS-broken) re-observed and re-deferred with a fresh basis and review date; 3 further dealers from the fresh recapture sample and cross-country leads. Deferrals observed on 2026-12-05..07 by earlier rounds were not repeated.
+- Ceiling: **1060 eligible dealers** (pooled range 985-1105; this country's sample alone 970-1360), published through the admin estimate API on 2026-12-10. 929 ADDED is about 88% of it, so the country is called complete for now.
+- Basis: independent fresh harvest sample frozen before onboarding; of 25 sampled dealers that qualify, 22 were already ADDED, 2 known-deferred and 1 new; 7 sampled domains stay undecidable (count at 10%). Coverage shrunk toward the 7-country pool (140/157, Wilson 83-93%), minus 4% for dealers search cannot find. Re-measure after the next harvest; sample sizes are small.
+- Remaining pool: 322 DEFERRED domains, mostly unreachable or bot-challenged; about 10% of such pools qualify and are inside the ceiling. Foreign-country leads from these shards are queued in frontier.jsonl with their target country, not in this ledger.
+- Lessons:
+  - SIRENE lookups by SIREN settle most operator/home-country questions; Proantic-only shops count as marketplace stock.
+  - poinsignon-numismatique.fr and .com are one shop (Kuenker France): the .com source is the live one and the .fr is recorded as an alias.
+  - Homonym Parties need explicit reconciliation (stephaneolivier.fr is distinct from the Vannes Party).

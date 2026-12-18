@@ -1,11 +1,11 @@
 {
-  "run": "2026-11-27-handoff",
-  "verifiedAt": "2026-11-27T07:07:28.254674Z",
-  "scope": "INCREMENTAL",
+  "run": "2026-12-17-gb-r1",
+  "verifiedAt": "2026-12-17T14:41:01.139583Z",
+  "scope": "FULL",
   "environment": "https://api.aura-historia.com",
-  "fullVerifiedAt": "2026-11-03T08:41:25.619212Z",
-  "dealersCheckedThisRun": 1,
-  "dealersReused": 1,
+  "fullVerifiedAt": "2026-12-17T14:41:01.139583Z",
+  "dealersCheckedThisRun": 2,
+  "dealersReused": 0,
   "counts": {
     "parties": 1,
     "listingSources": 2,
@@ -19,10 +19,10 @@
     "deferred": 0
   },
   "environmentCounts": {
-    "parties": 4791,
-    "listingSources": 4835
+    "parties": 6899,
+    "listingSources": 6966
   },
-  "paidDataSpendUsd": 1.12,
+  "paidDataSpendUsd": 0.0,
   "checks": [
     "Live managed Party contacts and ownership match reviewed evidence",
     "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
@@ -41,7 +41,7 @@
       "deliveryProfile": false,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-03T08:41:25.618316Z",
+      "verifiedAt": "2026-12-17T14:41:01.056926Z",
       "observationDigest": "7a2f209efe95c4a8c273aef239a0c6d9ac5570fef82a5797d69dfeb3b892b080"
     },
     {
@@ -54,7 +54,7 @@
       "deliveryProfile": true,
       "ingestionMethods": [],
       "verified": true,
-      "verifiedAt": "2026-11-27T07:07:28.252120Z",
+      "verifiedAt": "2026-12-17T14:41:01.134597Z",
       "observationDigest": "d5b0028bce53c67a2712e1bb8a44745fb47d90c4b28f5f67484d0d1b802fdd53"
     }
   ]
