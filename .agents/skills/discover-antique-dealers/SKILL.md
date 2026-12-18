@@ -1,6 +1,6 @@
 ---
 name: discover-antique-dealers
-description: Research independent antique dealers and onboard verified parties, listing sources, locations and advertised shipping through the Aura Historia API. Continue the repository discovery ledger when asked to find more dealers. Never onboards marketplaces or any multi-seller platform, nor a seller whose only URL is a page on one. Also excludes auction businesses and contemporary-art businesses.
+description: Research independent antique dealers and onboard verified parties, listing sources, locations and advertised shipping through the Aura Historia API. Continue the repository discovery ledger when asked to find more dealers. Never onboards marketplaces or any multi-seller platform, nor a seller whose only URL is a page on one. Also excludes auction businesses (discover-auction-houses onboards auction houses) and contemporary-art businesses.
 ---
 
 # Discover antique dealers
@@ -57,7 +57,9 @@ hemswell-antiques.com (antiques centre).
   record an exclusion as `EXCLUDED` with its reason code: `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE`
   (general used goods, used modern books and nostalgia from the 1970s on do not count even when
   part of the stock is old), `CONTEMPORARY_ART`, `AUCTION_BUSINESS`, `MARKETPLACE_HOSTED`, or
-  `CATALOGUE_TOO_LARGE_PARTNER_CANDIDATE` with the estimated size. Judge by stock, not by
+  `CATALOGUE_TOO_LARGE_PARTNER_CANDIDATE` with the estimated size. `AUCTION_BUSINESS` exclusions
+  are leads for [auction house discovery](../discover-auction-houses/SKILL.md), so keep their
+  evidence URLs. Judge by stock, not by
   "Galerie" or "Gallery" in the name. Defer, never guess: unclear identities, contradictions,
   uncertain current activity, a dealer in 20th-century modern or post-war masters (for the owner),
   and a business whose first-party pages cannot show whether auctions are its main business or a
@@ -166,7 +168,10 @@ The [onboarding command](scripts/onboard.py) consumes reviewed ledger observatio
 checks live identities and journals each mutation. Select an explicit run or repeated
 `--domain` arguments. `--dry-run` performs read-only identity checks and prints the plan;
 remove it to onboard. Existing `ADDED` rows are skipped, and uncertain operations require
-manual reconciliation. One process holds the ledger lock; other writers must wait.
+manual reconciliation. One process holds the ledger lock; other writers must wait. The same
+commands onboard and verify auction houses with `--listing-source-type AUCTION_HOUSE` for
+[auction house discovery](../discover-auction-houses/SKILL.md); a ledger row declares its
+`listingSourceType` (absent means `DEALER`) and a ledger holds one type.
 
 For enrichment of an existing source, first check its live identity against the ledger.
 Journal the reviewed replacement fact and PATCH intent, update only the intended image
@@ -262,18 +267,18 @@ deploy ([API notes](references/api.md#coverage-estimates)).
 
 - Estimate eligible dealers only: independent businesses that pass the qualification above,
   whether or not they are onboarded yet. Not all antique shops, not excluded auction or
-  contemporary-art businesses. Leave the other types unset; never estimate them from dealer
-  research.
+  contemporary-art businesses. Never estimate other types from dealer research; the auction
+  house agent owns `auctionHouses`.
 - Send one whole number, your best estimate. Keep a range, the yield measurements and the
   pools still unreviewed in the country notes, and summarize the basis and main sources in
   the API `note` (at most 4,000 bytes; never credentials or private contact data). The note
   is administrative and never public; the number is.
 - `PUT` replaces the country's estimates and the one shared note whole. Read the current
-  estimate first, keep any other type's value, and keep the parts of the note that explain
-  other types. If the live dealer estimate or note differs from your last write, an
-  administrator corrected it: do not overwrite it without new evidence, and record the
-  difference in the country notes. There is no revision check: the last PUT wins, so read
-  right before writing.
+  estimate first, resend any other type's live value (omitting it unsets it), and keep the
+  parts of the note that explain other types. If the live dealer estimate or note differs
+  from your last write, an administrator corrected it: do not overwrite it without new
+  evidence, and record the difference in the country notes. There is no revision check: the
+  last PUT wins, so read right before writing.
 - `estimatedAt` is public and moves only when an estimated value changes; restating the same
   number or editing only the note keeps it.
 - A count above the estimate is valid; raise the estimate when research shows the ceiling

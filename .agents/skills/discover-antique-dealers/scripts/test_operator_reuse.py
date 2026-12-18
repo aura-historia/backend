@@ -49,9 +49,10 @@ class StatefulApi:
                 "partyLocationId": "ploc_owner", "advertisedInventory": LEGACY}}}
 
     @staticmethod
-    def source(url, name, party, platform):
-        return {"url": url, "name": name, "operator": {"partyId": party}, "listingSourceType": "DEALER",
-                "platformTechnology": platform, "ingestionMethods": []}
+    def source(url, name, party, platform, listing_source_type="DEALER"):
+        return {"url": url, "name": name, "operator": {"partyId": party},
+                "listingSourceType": listing_source_type, "platformTechnology": platform,
+                "ingestionMethods": []}
 
     def request(self, method, path, body=None):
         self.requests.append((method, path, copy.deepcopy(body)))
@@ -72,9 +73,9 @@ class StatefulApi:
                 self.parties[party] = {"partyId": party, "name": operator["name"],
                                        "contact": {k: operator[k] for k in ("email", "phone") if k in operator}}
             self.sources["ls_second"] = self.source(body["url"], body["name"], party,
-                                                     body.get("platformTechnology"))
+                                                     body.get("platformTechnology"), body["listingSourceType"])
             assert body["ingestionConfiguration"] == []
-            assert body["listingSourceType"] == "DEALER"
+            assert body["listingSourceType"] in ("DEALER", "AUCTION_HOUSE")
             if self.fail_after_source:
                 raise RuntimeError("Fixture lost response after source creation")
             return {"listingSourceId": "ls_second", "partyId": party}
@@ -308,6 +309,107 @@ class OperatorReuseTest(unittest.TestCase):
         self.assertEqual("NEW", self.api.writes()[0][2]["operator"]["type"])
         self.assertEqual(2, len(self.api.parties))
 
+
+class AuctionHouseOnboardingTest(unittest.TestCase):
+    """An auction house row onboards an AUCTION_HOUSE source; the dealer inventory policy is not its."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        directory = Path(self.temporary.name)
+        self.dealers = directory / "dealers.jsonl"
+        self.ledger = directory / "auction-houses.jsonl"
+        self.owner = observation("first.example.org", "ADDED")
+        self.owner.update(verifiedAt="2026-11-02T00:00:00Z",
+                          backend={"partyId": "pty_owner", "listingSourceId": "ls_owner",
+                                   "partyLocationIds": ["ploc_owner"]})
+        self.dealers.write_text(json.dumps(self.owner) + "\n")
+        self.row = observation("auktion.example.org", "REVIEWED") | {"listingSourceType": "AUCTION_HOUSE"}
+        for key, value in [("operatorName", "Auction house"), ("email", "auction@example.org"),
+                           ("phone", "+49309999")]:
+            self.row["facts"][key]["value"] = value
+        self.row["facts"]["locations"]["value"][0] |= {"label": "Saleroom", "roles": ["BUSINESS_PREMISES"]}
+        self.save()
+        self.api = StatefulApi(self.owner)
+
+    def save(self):
+        self.ledger.write_text(json.dumps(self.row) + "\n")
+
+    def run_onboard(self, listing_source_type="AUCTION_HOUSE"):
+        with redirect_stdout(io.StringIO()):
+            onboard(self.api, self.ledger, self.row, self.api.collection("/v1/admin/listing-sources"),
+                    False, listing_source_type)
+
+    def default(self):
+        return self.api.defaults["/v1/admin/listing-sources/ls_second/location-default"]["assignment"]
+
+    def reuse_owner(self, location_ids):
+        self.row["existingOperator"] = {"ownerDomain": self.owner["domain"], "partyId": "pty_owner",
+                                        "ownerLedger": str(self.dealers), "partyLocationIds": location_ids,
+                                        "confidence": .99, "evidence": [self.owner["url"], self.row["url"]]}
+        for key, value in [("operatorName", "Shared dealer"), ("email", "dealer@example.org"),
+                           ("phone", "+49301234")]:
+            self.row["facts"][key]["value"] = value
+        self.row["facts"]["locations"] = copy.deepcopy(self.owner["facts"]["locations"])
+        self.save()
+
+    def test_should_create_an_auction_house_without_policy_inventory(self):
+        self.run_onboard()
+        self.assertEqual("AUCTION_HOUSE", self.api.writes()[0][2]["listingSourceType"])
+        self.assertEqual("ADDED", read_ledger(self.ledger)[self.row["domain"]]["status"])
+        self.assertNotIn("advertisedInventory", self.default())
+        self.assertEqual("ploc_1", self.default()["partyLocationId"])
+
+    def test_should_assert_inventory_only_from_first_party_evidence(self):
+        self.row["inventoryEvidence"] = "https://auktion.example.org/viewing"
+        self.save()
+        self.run_onboard()
+        self.assertEqual({"reference": self.row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY",
+                          "granularity": "SITE"}, self.default()["advertisedInventory"])
+
+    def test_should_refuse_a_row_of_another_type(self):
+        with self.assertRaisesRegex(ValueError, "not of type DEALER"):
+            self.run_onboard("DEALER")
+        self.row.pop("listingSourceType")
+        with self.assertRaisesRegex(ValueError, "not of type AUCTION_HOUSE"):
+            self.run_onboard()
+        self.assertEqual([], self.api.writes())
+
+    def test_should_reuse_an_operator_of_another_ledger_with_its_existing_locations(self):
+        self.reuse_owner(["ploc_owner"])
+        self.run_onboard()
+        self.assertEqual({"type": "EXISTING", "partyId": "pty_owner"}, self.api.writes()[0][2]["operator"])
+        self.assertEqual((1, 2, 1), (len(self.api.parties), len(self.api.sources), len(self.api.locations)))
+        self.assertEqual("ploc_owner", self.default()["partyLocationId"])
+        self.assertNotIn("advertisedInventory", self.default())
+        owner = self.api.defaults["/v1/admin/listing-sources/ls_owner/location-default"]["assignment"]
+        self.assertEqual(LEGACY, owner["advertisedInventory"])
+
+    def test_should_not_add_sites_to_an_operator_of_another_ledger(self):
+        self.reuse_owner([])
+        with self.assertRaisesRegex(ValueError, "only reuse its existing locations"):
+            self.run_onboard()
+        self.assertEqual([], self.api.writes())
+
+    def test_should_verify_the_auction_house_ledger_by_type(self):
+        self.run_onboard()
+        output = self.ledger.parent / "verification.json"
+        args = ["verify.py", "--run", "fixture", "--listing-source-type", "AUCTION_HOUSE",
+                "--ledger", str(self.ledger), "--output", str(output), "--paid-data-spend-usd", "0"]
+        with patch.object(verify, "AuraApi", return_value=self.api), patch("sys.argv", args):
+            with redirect_stdout(io.StringIO()):
+                verify.main()
+        result = json.loads(output.read_text())
+        self.assertEqual("AUCTION_HOUSE", result["listingSourceType"])
+        self.assertEqual(1, result["counts"]["listingSources"])
+        self.api.sources["ls_second"]["listingSourceType"] = "DEALER"
+        with patch.object(verify, "AuraApi", return_value=self.api), patch("sys.argv", args):
+            with self.assertRaisesRegex(ValueError, "type differs"):
+                verify.main()
+        args[args.index("AUCTION_HOUSE")] = "DEALER"
+        with patch.object(verify, "AuraApi", return_value=self.api), patch("sys.argv", args):
+            with self.assertRaisesRegex(ValueError, "all be of type DEALER"):
+                verify.main()
 
 
 class PremisesDefaultTest(unittest.TestCase):

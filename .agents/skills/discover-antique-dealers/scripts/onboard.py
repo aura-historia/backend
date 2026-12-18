@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Onboard reviewed dealer observations with journaled IDs and live readbacks."""
+"""Onboard reviewed dealer or auction house observations with journaled IDs and live readbacks."""
 
 import argparse
 import copy
@@ -10,15 +10,18 @@ from pathlib import Path
 import sys
 from urllib.parse import urlencode, urlsplit
 
-from api import AuraApi, canonical_host, read_ledger
-from inventory import can_hold_stock, cached_locations, default_site, expected_inventory, reconcile
-from points import dealer_parties, settle, write
+from api import AuraApi, LISTING_SOURCE_TYPES, canonical_host, read_ledger
+from inventory import (can_hold_stock, cached_locations, default_site, expected_inventory, reconcile,
+                       source_type)
+from points import discovery_parties, settle, write
 from postal_subdivisions import with_derived_subdivision
-from verify import (LEDGER, check_identity, check_location, check_location_default, check_party_fields,
-                    check_profile, check_shipping_default, now, require, shipping_terms,
-                    value, verify_dealer)
+from verify import (LEDGERS, ROOT, check_identity, check_location, check_location_default, check_party_fields,
+                    check_profile, check_shipping_default, now, require, require_ledger_type,
+                    shipping_terms, value, verify_dealer)
 
 CREATION_KEY = "dealer-discovery-2026-11-01-v1"
+PROFILE_NAMES = {"DEALER": "Advertised dealer delivery terms",
+                 "AUCTION_HOUSE": "Advertised auction house delivery terms"}
 
 
 def checkpoint(ledger, row, ids, status="IN_PROGRESS", **extra):
@@ -30,7 +33,8 @@ def checkpoint(ledger, row, ids, status="IN_PROGRESS", **extra):
         os.fsync(stream.fileno())
 
 
-def validate_observation(row):
+def validate_observation(row, listing_source_type="DEALER"):
+    require(source_type(row) == listing_source_type, "Row is not of type " + listing_source_type)
     require(row["status"] in {"REVIEWED", "IN_PROGRESS", "ADDED"}, "Dealer is not reviewed")
     require(not row.get("pendingOperation"), "Uncertain previous operation; reconcile before resuming")
     require(row.get("ingestion", {}).get("methods") == [], "Ingestion methods must remain empty")
@@ -69,13 +73,24 @@ def party_matches(api, row):
         require(not unresolved, "Matching Party requires explicit reconciliation")
 
 
+def owner_ledger(ledger, reuse):
+    """Ledger managing the reused operator: this one, or `ownerLedger` relative to the repository."""
+    declared = reuse.get("ownerLedger")
+    return Path(ledger) if not declared else ROOT / declared
+
+
 def prepare_existing_operator(api, ledger, row, ids):
     reuse = row["existingOperator"]
     require(reuse.get("confidence", 0) > .95 and reuse.get("evidence"),
             "Existing operator requires reviewed identity evidence")
-    owner = read_ledger(ledger).get(reuse.get("ownerDomain"), {})
+    managed_by = owner_ledger(ledger, reuse)
+    owner = read_ledger(managed_by).get(reuse.get("ownerDomain"), {})
     require(owner.get("status") == "ADDED" and owner.get("backend", {}).get("partyId")
             == reuse.get("partyId"), "Existing operator must belong to this ledger's managed owner")
+    # Another ledger's Party gains no sites: that would change its owner's inventory policy.
+    require(managed_by.resolve() == Path(ledger).resolve()
+            or len(reuse.get("partyLocationIds", [])) == len(value(row, "locations", [])),
+            "An operator of another ledger may only reuse its existing locations")
     party_id = reuse["partyId"]
     require(ids.get("partyId") in {None, party_id}, "Recorded operator differs from reviewed reuse")
     check_party_fields(api.request("GET", "/v1/admin/parties/" + party_id), row)
@@ -103,7 +118,7 @@ def create_source(api, ledger, row, ids, sources):
         for field in ("phone", "email"):
             if value(row, field):
                 operator[field] = value(row, field)
-    body = {"name": value(row, "name"), "listingSourceType": "DEALER", "operator": operator,
+    body = {"name": value(row, "name"), "listingSourceType": source_type(row), "operator": operator,
             "url": row["url"], "ingestionConfiguration": []}
     if value(row, "platformTechnology"):
         body["platformTechnology"] = value(row, "platformTechnology")
@@ -122,7 +137,7 @@ def create_source(api, ledger, row, ids, sources):
         ids["partyId"] = detail["operator"]["partyId"]
         checkpoint(ledger, row, ids, pendingOperation=None)
     sources.append({"listingSourceId": ids["listingSourceId"], "url": row["url"],
-                    "listingSourceType": "DEALER", "operator": {"partyId": ids["partyId"]}})
+                    "listingSourceType": source_type(row), "operator": {"partyId": ids["partyId"]}})
 
 
 def ensure_locations(api, ledger, row, ids):
@@ -194,7 +209,7 @@ def ensure_shipping(api, ledger, row, ids):
         return
     if not ids.get("shippingProfileId"):
         key = ids.get("shippingCreationKey", CREATION_KEY)
-        body = {"creationKey": key, "content": {"name": "Advertised dealer delivery terms",
+        body = {"creationKey": key, "content": {"name": PROFILE_NAMES[source_type(row)],
                 "attributedPartyId": ids["partyId"], "terms": shipping_terms(row, ids)},
                 "evidence": [{"reference": reference, "assertion":
                               "First-party advertised shipping and collection terms; only supported scope imported."}
@@ -227,9 +242,9 @@ def select_points(api, parties, timeout):
     return bool(failures)
 
 
-def onboard(api, ledger, row, sources, dry_run):
-    """Onboard one reviewed dealer; returns its operator Party ID once it is added."""
-    validate_observation(row)
+def onboard(api, ledger, row, sources, dry_run, listing_source_type="DEALER"):
+    """Onboard one reviewed dealer or auction house; returns its operator Party ID once added."""
+    validate_observation(row, listing_source_type)
     if row["status"] == "ADDED":
         print("SKIP added", row["domain"], flush=True)
         return None
@@ -248,7 +263,7 @@ def onboard(api, ledger, row, sources, dry_run):
     elif not row.get("existingOperator"):
         party_matches(api, row)
     if dry_run:
-        print("PLAN", row["domain"], json.dumps({"resume": bool(ids),
+        print("PLAN", row["domain"], json.dumps({"listingSourceType": source_type(row), "resume": bool(ids),
               "locations": len(value(row, "locations", [])), "platform": value(row, "platformTechnology"),
               "deliveryProfile": bool(value(row, "shippingTerms")), "ingestionMethods": [],
               "existingOperatorPartyId": ids.get("partyId") if row.get("existingOperator") else None}),
@@ -276,16 +291,20 @@ def main():
     selection = parser.add_mutually_exclusive_group(required=True)
     selection.add_argument("--run")
     selection.add_argument("--domain", action="append", help="Exact canonical domain; repeatable")
-    parser.add_argument("--ledger", type=Path, default=LEDGER)
+    parser.add_argument("--listing-source-type", choices=LISTING_SOURCE_TYPES, default="DEALER",
+                        help="Type every row of the ledger onboards (default DEALER)")
+    parser.add_argument("--ledger", type=Path, help="Default: the type's DE ledger")
     parser.add_argument("--credential-file")
     parser.add_argument("--dry-run", action="store_true", help="Live identity checks; no API or journal writes")
     parser.add_argument("--point-timeout", type=float, default=180,
                         help="Seconds to wait for new sites' geocoding before selecting their points")
     args = parser.parse_args()
+    args.ledger = args.ledger or LEDGERS[args.listing_source_type]
     # All onboarding processes must use the same ledger inode; other writers must wait.
     with args.ledger.open("r", encoding="utf-8") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         ledger = read_ledger(args.ledger)
+        require_ledger_type(ledger, args.listing_source_type)
         selected = [row for row in ledger.values() if (
             row["run"] == args.run if args.run else row["domain"] in args.domain)]
         require(selected, "No ledger rows match selection")
@@ -298,7 +317,7 @@ def main():
         failures, added = 0, set()
         for row in selected:
             try:
-                added.add(onboard(api, args.ledger, row, sources, args.dry_run))
+                added.add(onboard(api, args.ledger, row, sources, args.dry_run, args.listing_source_type))
             except Exception as error:
                 failures += 1
                 # Public observation payloads and API response bodies are deliberately omitted.
@@ -306,7 +325,7 @@ def main():
                 print("STOP", row["domain"], type(error).__name__, message, flush=True)
                 if "HTTP 401" in message or "HTTP 403" in message:
                     break
-        parties = [party for party in dealer_parties(sources) if party in added]
+        parties = [party for party in discovery_parties(sources) if party in added]
         try:
             if parties and select_points(api, parties, args.point_timeout):
                 failures += 1

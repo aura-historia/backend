@@ -13,12 +13,14 @@ applies the [old-stock test](#old-stock-test) not at all. The layers differ on p
 | Layer | Question | Decided by |
 | --- | --- | --- |
 | [Partner admission](#partner-admission) | May this business apply to the partner program? | A member of the team reads every application |
-| [Discovery onboarding](#discovery-onboarding) | Do we add this dealer on our own initiative? | The discovery agent, on first-party evidence |
+| [Discovery onboarding](#discovery-onboarding) | Do we add this dealer on our own initiative? | The dealer discovery agent, on first-party evidence |
+| [Auction house discovery](#auction-house-discovery) | Do we add this auction house on our own initiative? | The auction house discovery agent, on first-party evidence |
 | [Crawl eligibility](#crawl-eligibility) | May the crawler crawl this ListingSource? | The crawler's qualifier agent and scope sync, failing closed |
 
-Partners apply themselves and a person reviews them, so auction houses and platforms may join.
-Discovery chooses whom to add unasked, so it onboards only independent dealers selling their own
-stock. Neither choice changes what the other layers admit.
+Partners apply themselves and a person reviews them, so platforms may join. Discovery chooses
+whom to add unasked, so it onboards only independent dealers selling their own stock and
+independent auction houses holding their own sales, never a platform. Neither choice changes what
+the other layers admit.
 
 ## Scope
 
@@ -98,6 +100,32 @@ below. Its procedure, evidence handling and ledger are in the
 Exclusions record the codes `OUTSIDE_SPECIALIST_ANTIQUES_SCOPE` (the old-stock test) and
 `CONTEMPORARY_ART`. Discovery never enables ingestion; that is a separate decision.
 
+## Auction house discovery
+
+The auction house discovery agent adds an auction house only when its lots meet the old-stock
+test and every rule below. Its procedure and ledger are in the
+[auction house discovery skill](../.agents/skills/discover-auction-houses/SKILL.md) and the
+[auction house discovery index](../data/auction-house-discovery/README.md). The rules of
+[discovery onboarding](#discovery-onboarding) on marketplaces, catalogue size, evidence and
+address and shipping apply unchanged.
+
+- **An independent auction house holding its own sales.** One auctioneer sells consigned or own
+  goods in sales it runs, live, live online or timed online. Its after-sale and occasional
+  fixed-price offers belong to the same source. A business that mainly sells at fixed prices is
+  a dealer (`DEALER_BUSINESS`), left to dealer discovery.
+- **Never an auction platform.** A platform or aggregator carrying the sales of many auctioneers
+  is excluded (`AUCTION_PLATFORM`). An auction house's own catalogue on its own domain stays
+  eligible when it runs on white-label auction software or offers live bidding through a platform.
+- **Lots on its own domain.** Each lot has a page on the auction house's own domain. An auction
+  house whose lot catalogue exists only on a platform is excluded (`LOTS_ONLY_ON_PLATFORM`;
+  nothing is created): the crawler reads only the crawl root's host.
+- **Old lots.** More than half of the lots across the sales of the past year, not of one themed
+  sale, were made before about 1970. Estate clearances, general household, vehicle, industrial,
+  real estate, wine and insolvency sales do not count (`OUTSIDE_SPECIALIST_ANTIQUES_SCOPE`);
+  contemporary art sales count against the share (`CONTEMPORARY_ART` when they dominate).
+- **Still holding sales.** A sale held in the past twelve months or one announced. Past results
+  alone do not show that the house still trades; defer instead of guessing.
+
 ## Crawl eligibility
 
 The crawler crawls only sources in the scope. In `agent` mode a qualifier agent decides each
@@ -122,8 +150,8 @@ cannot decide is `NEEDS_HUMAN` and stays uncrawled. The rest is mechanics owned 
 
 ## Changing a criterion
 
-Change it here first. Then update, in the same release, the discovery skill and index, the
-crawler's qualifier and author prompts and tool descriptions, the crawler guide and the webapp's
+Change it here first. Then update, in the same release, the dealer and auction house discovery
+skills and indexes, the crawler's qualifier and author prompts and tool descriptions, the crawler guide and the webapp's
 partner copy (`partnerProgram.howEasy.standards`, `partnerProgram.faq.items.admission`). A
 change to a criterion does not re-decide a qualification that already stands; the crawler
 decides again only when a qualification is cleared.

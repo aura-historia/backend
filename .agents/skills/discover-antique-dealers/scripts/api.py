@@ -14,6 +14,8 @@ from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 PRODUCTION = "https://api.aura-historia.com"
 STAGING = "https://api.stage.aura-historia.com"
+# Types a discovery ledger onboards; a row without `listingSourceType` is a DEALER.
+LISTING_SOURCE_TYPES = ("DEALER", "AUCTION_HOUSE")
 
 
 def canonical_host(url):
@@ -93,6 +95,8 @@ def read_ledger(path):
             raise ValueError(f"Invalid status at line {number}")
         if not row.get("observedAt") or not row.get("evidence"):
             raise ValueError(f"Missing observation/evidence at line {number}")
+        if row.get("listingSourceType", "DEALER") not in LISTING_SOURCE_TYPES:
+            raise ValueError(f"Invalid listing source type at line {number}")
         for field, assertion in row.get("facts", {}).items():
             if not 0.95 < assertion["confidence"] <= 1 or not assertion.get("evidence"):
                 raise ValueError(f"Unqualified fact {field} at line {number}")

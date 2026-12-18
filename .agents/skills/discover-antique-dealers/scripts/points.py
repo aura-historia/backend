@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Select geocoded points for dealer sites by rule (#3352, docs/geography.md).
+"""Select geocoded points for dealer and auction house sites by rule (#3352, docs/geography.md).
 
 The PRECISION_FIRST_V1 policy accepts only country and subdivision for a Party location, even
 from a unique premises candidate, so a point needs a candidate selection. This reconciler makes
-that selection for an active site of a non-partner DEALER operator that can hold stock (every
-site except one whose only role is CORRESPONDENCE), when the site has no submitted position and
+that selection for an active site of a non-partner DEALER or AUCTION_HOUSE operator that can
+hold stock (every site except one whose only role is CORRESPONDENCE), when the site has no submitted position and
 no reviewed selection, and exactly one candidate carries the submitted postal code (a US ZIP+4 counts
 as its ZIP) and is acceptable at PREMISES precision. Everything else is reported and left for review.
 
@@ -22,7 +22,7 @@ import json
 import sys
 import time
 
-from api import AuraApi
+from api import AuraApi, LISTING_SOURCE_TYPES
 from inventory import can_hold_stock, read
 from subdivisions import current_resolution, locations_path, party_locations, resolution_path
 
@@ -114,12 +114,12 @@ def apply(api, plan):
         raise ValueError("Candidate selection readback differs")
 
 
-def dealer_parties(sources):
-    """Operator Parties of DEALER sources, without any Party one of its sources reports as a partner
-    (a source created in this run does not carry the flag)."""
+def discovery_parties(sources):
+    """Operator Parties of DEALER and AUCTION_HOUSE sources, without any Party one of its sources
+    reports as a partner (a source created in this run does not carry the flag)."""
     partners = {s["operator"]["partyId"] for s in sources if s["operator"].get("partner")}
     return sorted({s["operator"]["partyId"] for s in sources
-                   if s["listingSourceType"] == "DEALER"} - partners)
+                   if s["listingSourceType"] in LISTING_SOURCE_TYPES} - partners)
 
 
 def plan_parties(api, parties, workers=4):
@@ -171,11 +171,11 @@ def main():
     parser.add_argument("--report", help="Write every plan and outcome as JSON lines to this file")
     args = parser.parse_args()
     api = AuraApi(credential_file=args.credential_file)
-    parties = dealer_parties(api.collection("/v1/admin/listing-sources"))
+    parties = discovery_parties(api.collection("/v1/admin/listing-sources"))
     if args.party:
         ignored = sorted(set(args.party) - set(parties))
         if ignored:
-            print("IGNORED partner or non-dealer Parties:", " ".join(ignored), flush=True)
+            print("IGNORED partner, platform or unknown Parties:", " ".join(ignored), flush=True)
         parties = [p for p in parties if p in set(args.party)]
     plans = plan_parties(api, parties, args.workers)
     written, failures = 0, 0

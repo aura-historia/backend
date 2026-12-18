@@ -4,7 +4,7 @@ import unittest
 
 import copy
 
-from points import SELECT, apply, decide, dealer_parties, plan_parties, write
+from points import SELECT, apply, decide, discovery_parties, plan_parties, write
 
 
 def location(roles=("REGISTERED_ADDRESS",), postal="80331", country="DE", **extra):
@@ -75,8 +75,8 @@ class DecideTest(unittest.TestCase):
                 self.assertEqual((None, reason), decide(site, found))
 
 
-class DealerPartiesTest(unittest.TestCase):
-    def test_should_keep_operators_of_dealer_sources_without_a_partnership(self):
+class DiscoveryPartiesTest(unittest.TestCase):
+    def test_should_keep_operators_of_dealer_and_auction_house_sources_without_a_partnership(self):
         sources = [
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_b"}},
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_a", "partner": False}},
@@ -84,8 +84,10 @@ class DealerPartiesTest(unittest.TestCase):
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_p", "partner": True}},
             {"listingSourceType": "DEALER", "operator": {"partyId": "pty_p"}},
             {"listingSourceType": "AUCTION_HOUSE", "operator": {"partyId": "pty_h"}},
+            {"listingSourceType": "MARKETPLACE", "operator": {"partyId": "pty_m"}},
+            {"listingSourceType": "AUCTION_PLATFORM", "operator": {"partyId": "pty_q"}},
         ]
-        self.assertEqual(["pty_a", "pty_b"], dealer_parties(sources))
+        self.assertEqual(["pty_a", "pty_b", "pty_h"], discovery_parties(sources))
 
 
 LOCATION_PATH = "/v1/parties/pty_a/locations/ploc_a"

@@ -4,7 +4,8 @@ Continue with **“Run $discover-antique-dealers to find further dealers.”** T
 [repository skill](../../.agents/skills/discover-antique-dealers/SKILL.md) owns the
 workflow and [API notes](../../.agents/skills/discover-antique-dealers/references/api.md)
 explain the onboarding operations. Discovery order is Germany → Central Europe →
-rest of Europe → US → Canada; suitable incidental finds elsewhere are welcome.
+rest of Europe → US → Canada; suitable incidental finds elsewhere are welcome. Auction houses
+have their own [auction house discovery](../auction-house-discovery/README.md) ledgers.
 
 Add independent dealers that meet the scope and the discovery rules of
 [Provider eligibility](../../docs/provider-eligibility.md), which owns every criterion, with

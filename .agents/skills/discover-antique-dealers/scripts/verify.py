@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify managed dealers and save a dated full or incremental checkpoint."""
+"""Verify managed dealers or auction houses and save a dated full or incremental checkpoint."""
 
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -9,12 +9,16 @@ import hashlib
 import json
 from pathlib import Path
 
-from api import AuraApi, PRODUCTION, read_ledger
-from inventory import active_locations, can_hold_stock, expected_inventory, is_policy, same_inventory
+from api import AuraApi, LISTING_SOURCE_TYPES, PRODUCTION, read_ledger
+from inventory import (active_locations, can_hold_stock, expected_inventory, is_policy, same_inventory,
+                       source_type)
 from postal_subdivisions import reconciled_geography
 
 ROOT = Path(__file__).resolve().parents[4]
 LEDGER = ROOT / "data/dealer-discovery/countries/DE/dealers.jsonl"
+# Default ledger per type; country agents pass their own --ledger.
+LEDGERS = {"DEALER": LEDGER,
+           "AUCTION_HOUSE": ROOT / "data/auction-house-discovery/countries/DE/auction-houses.jsonl"}
 
 
 def now():
@@ -39,6 +43,7 @@ def check_identity(api, row, ids):
 
 def check_identity_fields(source, party, row, ids):
     require(source["operator"]["partyId"] == ids["partyId"], "Source operator differs")
+    require(source.get("listingSourceType") == source_type(row), "Listing source type differs")
     check_party_fields(party, row)
     require(source["url"] == row["url"] and source["name"] == value(row, "name"),
             "Source presentation differs")
@@ -174,6 +179,7 @@ def verify_dealer(api, row):
     check_shipping_default(default, ids)
     return {"domain": row["domain"], "listingSourceId": ids["listingSourceId"],
             "partyId": ids["partyId"], "locations": len(locations),
+            "listingSourceType": source["listingSourceType"],
             "logo": bool(source.get("image")), "platform": source.get("platformTechnology"),
             "deliveryProfile": bool(ids.get("shippingProfileId")),
             "ingestionMethods": sorted(source["ingestionMethods"]),
@@ -206,11 +212,19 @@ def verify_with_baseline(api, added, baseline):
     return results, len(fresh)
 
 
+def require_ledger_type(ledger, listing_source_type):
+    """A ledger holds one ListingSource type; a row of another type fails closed."""
+    require(all(source_type(row) == listing_source_type for row in ledger.values()),
+            "Ledger rows must all be of type " + listing_source_type)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, help="Checkpoint label")
-    parser.add_argument("--ledger", type=Path, default=LEDGER)
-    parser.add_argument("--output", type=Path, default=LEDGER.parent / "verification.json")
+    parser.add_argument("--listing-source-type", choices=LISTING_SOURCE_TYPES, default="DEALER",
+                        help="Type every row of the ledger onboards (default DEALER)")
+    parser.add_argument("--ledger", type=Path, help="Default: the type's DE ledger")
+    parser.add_argument("--output", type=Path, help="Default: verification.json beside the type's DE ledger")
     parser.add_argument("--credential-file")
     parser.add_argument("--incremental", action="store_true",
                         help="Reuse unchanged location/profile checks; keep their original verification dates")
@@ -218,7 +232,10 @@ def main():
                         help="Actual cumulative paid data spend, explicitly supplied")
     args = parser.parse_args()
     require(args.paid_data_spend_usd >= 0, "Spend cannot be negative")
+    args.ledger = args.ledger or LEDGERS[args.listing_source_type]
+    args.output = args.output or LEDGERS[args.listing_source_type].parent / "verification.json"
     ledger = read_ledger(args.ledger)
+    require_ledger_type(ledger, args.listing_source_type)
     api = AuraApi(credential_file=args.credential_file)
     parties = api.collection("/v1/admin/parties")
     sources = api.collection("/v1/admin/listing-sources")
@@ -243,7 +260,7 @@ def main():
               "excluded": sum(r["status"] == "EXCLUDED" for r in ledger.values()),
               "deferred": sum(r["status"] == "DEFERRED" for r in ledger.values())}
     timestamp = now()
-    summary = {"run": args.run, "verifiedAt": timestamp,
+    summary = {"run": args.run, "listingSourceType": args.listing_source_type, "verifiedAt": timestamp,
                "scope": "INCREMENTAL" if args.incremental else "FULL", "environment": PRODUCTION,
                "fullVerifiedAt": baseline.get("fullVerifiedAt", baseline.get("verifiedAt"))
                if args.incremental else timestamp,
@@ -254,7 +271,7 @@ def main():
                           "Location/default/profile readbacks dated individually; unchanged observations may reuse prior checks",
                           "Live ingestion methods recorded per dealer (discovery never enables them); platform metadata independent",
                           "Profile terms and active defaults match reviewed observations",
-                          "Inventory inheritance has explicit evidence or the single-location dealer policy"],
+                          "Inventory inheritance has explicit evidence or, for dealers, the dealer inventory policy"],
                "dealers": results}
     temporary = args.output.with_suffix(".json.tmp")
     temporary.write_text(json.dumps(summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

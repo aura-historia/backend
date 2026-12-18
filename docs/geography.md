@@ -168,7 +168,8 @@ any role) remain valid where v2 asserts the same `SITE` inventory. A policy asse
 ordinary evidence written through the default API and labelled `SOURCE_DEFAULT_DERIVED` in
 public geography; it establishes no seller identity, pickup or dispatch. First-party inventory
 evidence takes precedence. Dealer onboarding applies the policy when it creates the default,
-selecting a site that can hold stock. The
+selecting a site that can hold stock; auction house onboarding asserts inventory only from
+first-party evidence. The
 [reconciler](../.agents/skills/discover-antique-dealers/scripts/inventory.py) keeps policy
 assertions current as locations change: it adds, coarsens, refines or removes only policy
 assertions, and moves a default that selects a correspondence-only site to a site that can
@@ -315,11 +316,11 @@ binding, not other locations reusing the result; submitted assertions always ret
 
 Operators select points by one rule instead of reviewing each dealer site (#3352). The
 [point reconciler](../.agents/skills/discover-antique-dealers/scripts/points.py) selects a
-candidate for an unreviewed, active site of a non-partner `DEALER` operator that can hold
-stock, when that candidate is the only one carrying the submitted postal code (a US ZIP+4
-counts as its ZIP) and it is acceptable at premises precision. A site without a submitted
-postal code, or with several such candidates, stays for review. Selection reuses the retained evidence and costs no provider call; dealer onboarding
-runs the same rule once the new sites' resolutions settle.
+candidate for an unreviewed, active site of a non-partner `DEALER` or `AUCTION_HOUSE` operator
+that can hold stock, when that candidate is the only one carrying the submitted postal code (a
+US ZIP+4 counts as its ZIP) and it is acceptable at premises precision. A site without a submitted
+postal code, or with several such candidates, stays for review. Selection reuses the retained evidence and costs no provider call; dealer and
+auction house onboarding run the same rule once the new sites' resolutions settle.
 
 Evidence has no time limit, since the [provider terms](#provider-terms-and-retention-gate)
 impose none: time alone never causes another paid call or a repeated review. Only changed

@@ -143,16 +143,22 @@ def decide(source_type, locations, default, partner=False, may_move_to_premises=
     return "SET", reason
 
 
+def source_type(row):
+    """ListingSource type a ledger row onboards; rows without one are dealers."""
+    return row.get("listingSourceType", "DEALER")
+
+
 def expected_inventory(api, row, ids, selected_id):
-    """Advertised inventory a managed dealer's selected default must carry, or None. A selected
-    site that cannot hold stock carries none, whatever the operator's other sites are."""
+    """Advertised inventory a managed source's selected default must carry, or None. A selected
+    site that cannot hold stock carries none, whatever the operator's other sites are. Only a
+    dealer gets the policy assertion; other types need first-party evidence."""
     locations = active_locations(api, ids["partyId"])
     selected = next((l for l in locations if l["id"] == selected_id), None)
     if selected is not None and not can_hold_stock(selected):
         return None
     if row.get("inventoryEvidence"):
         return {"reference": row["inventoryEvidence"], "scope": "ADVERTISED_INVENTORY", "granularity": SITE}
-    granularity, _ = policy_granularity("DEALER", locations)
+    granularity, _ = policy_granularity(source_type(row), locations)
     return policy_evidence(granularity) if granularity else None
 
 
